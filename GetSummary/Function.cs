@@ -31,7 +31,7 @@ namespace GetSummary
             if (pRequest.Headers != null && pRequest.Headers.Count > 0 && pRequest.Headers.Keys.Contains("warmup")) return HttpHelper.WarmupResponse();
             bool vForceUpdate = false;
             
-            if (pRequest.Headers != null && pRequest.Headers.Count > 0 && pRequest.Headers.Keys.Contains("forceCache"))
+            if (pRequest.Headers != null && pRequest.Headers.Count > 0 && pRequest.Headers.Keys.Any(k => string.Equals(k, "forceCache", StringComparison.OrdinalIgnoreCase)))
             {
                 Console.WriteLine("---ForceCache Requested");
                 vForceUpdate = true;

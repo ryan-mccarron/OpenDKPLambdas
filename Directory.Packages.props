@@ -17,6 +17,7 @@
     <PackageVersion Include="Amazon.Lambda.Serialization.SystemTextJson" Version="3.0.1" />
     <PackageVersion Include="AWSSDK.Lambda" Version="4.1.6.1" />
     <PackageVersion Include="AWSSDK.CognitoIdentityProvider" Version="4.1.4.4" />
+    <PackageVersion Include="AWSSDK.SimpleSystemsManagement" Version="4.1.2.4" />
   </ItemGroup>
 
   <ItemGroup Label="Data access (EF Core 10 LTS, Oracle MySQL provider)">

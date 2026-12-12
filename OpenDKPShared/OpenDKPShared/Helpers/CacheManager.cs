@@ -119,9 +119,20 @@ namespace OpenDKPShared.Helpers
             return System.Text.Json.JsonSerializer.Serialize(vPayload);
         }
 
+        /// <summary>
+        /// Environment variable holding the prefix of the deployed function names (the SAM template names
+        /// every function "&lt;stack&gt;-&lt;Name&gt;" and sets this to "&lt;stack&gt;-"). Unset means the bare names.
+        /// </summary>
+        public const string FunctionPrefixVariable = "OPENDKP_FUNCTION_PREFIX";
+
+        internal static string DeployedFunctionName(string pFunctionName)
+        {
+            return (System.Environment.GetEnvironmentVariable(FunctionPrefixVariable) ?? string.Empty) + pFunctionName;
+        }
+
         private static async Task<int> InvokeForceCacheAsync(string pFunctionName, string pClientId)
         {
-            InvokeResponse vResponse = await LambdaHelper.InvokeLambdaAsync(pFunctionName, BuildForceCachePayload(pClientId));
+            InvokeResponse vResponse = await LambdaHelper.InvokeLambdaAsync(DeployedFunctionName(pFunctionName), BuildForceCachePayload(pClientId));
             return vResponse.StatusCode ?? 0;
         }
     }

@@ -83,8 +83,7 @@ namespace UserRequestsLambda
                     //This would be for approving or denying requests
                     if (pRequest.HttpMethod.Equals("POST", StringComparison.InvariantCultureIgnoreCase))
                     {
-                        if (!CognitoHelper.IsDkpAdmin(vDatabase, pRequest) ||
-                            !CognitoHelper.IsAuthorizedAdmin(vDatabase, pRequest))
+                        if (!CognitoHelper.IsDkpAdmin(vDatabase, pRequest))
                             return HttpHelper.HandleError("You do not have permission to perform this action", 401);
                         vCognitoUser = CognitoHelper.GetCognitoUser(vDatabase, pRequest);
 

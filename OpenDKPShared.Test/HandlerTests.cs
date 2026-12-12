@@ -130,7 +130,7 @@ namespace OpenDKPShared.Test
             });
 
             Assert.Equal(401, vHandler.FunctionHandler(Requests.Build("POST", vBody, TestTokens.Create("raider")), null).StatusCode);
-            Ok(vHandler.FunctionHandler(Requests.Build("POST", vBody, TestTokens.Admin(), pSignedAsAdminRole: true), null));
+            Ok(vHandler.FunctionHandler(Requests.Build("POST", vBody, TestTokens.Admin()), null));
 
             // The GET response body is the setting serialized twice (unchanged from the original API)
             var vSetting = JObject.Parse((string)Ok(vHandler.FunctionHandler(
@@ -163,6 +163,19 @@ namespace OpenDKPShared.Test
             Assert.Equal(2, vSummary["Models"].Count());
         }
 
+        [Fact]
+        public void Force_cache_header_is_recognised_in_lower_case()
+        {
+            // HTTP APIs deliver header names in lower case
+            var vRequest = Requests.Build("GET");
+            vRequest.Headers["forcecache"] = "true";
+
+            var vSummary = Ok(new GetSummary.Function().FunctionHandler(vRequest, null));
+            Assert.Equal(2, vSummary["Models"].Count());
+            using (var vContext = fDb.NewContext())
+                Assert.NotNull(CacheManager.GetCache(vContext, CacheManager.SUMMARY, TestDatabase.ClientId));
+        }
+
         // ---------- Raid writes ----------
 
         private static string RaidBody(object pRaid) => JsonConvert.SerializeObject(pRaid);
@@ -182,7 +195,7 @@ namespace OpenDKPShared.Test
             });
 
             var vResult = Ok(new InsertOrUpdateRaid.Function().FunctionHandler(
-                Requests.Build("PUT", vBody, TestTokens.Admin(), pSignedAsAdminRole: true), null));
+                Requests.Build("PUT", vBody, TestTokens.Admin()), null));
             int vRaidId = (int)vResult["IdRaid"];
 
             using (var vContext = fDb.NewContext())
@@ -227,7 +240,7 @@ namespace OpenDKPShared.Test
             });
 
             Ok(new InsertOrUpdateRaid.Function().FunctionHandler(
-                Requests.Build("POST", vBody, TestTokens.Admin(), pSignedAsAdminRole: true), null));
+                Requests.Build("POST", vBody, TestTokens.Admin()), null));
 
             using (var vContext = fDb.NewContext())
             {
@@ -246,22 +259,25 @@ namespace OpenDKPShared.Test
         }
 
         [Fact]
-        public void Raid_writes_need_both_a_valid_admin_token_and_the_admin_IAM_role()
+        public void Raid_writes_need_a_valid_admin_token_for_this_guild()
         {
             var vHandler = new InsertOrUpdateRaid.Function();
             string vBody = RaidBody(new { Name = "x", Pool = new { IdPool = 1 }, Ticks = new object[0], Items = new object[0] });
 
-            Assert.Equal(401, vHandler.FunctionHandler(Requests.Build("PUT", vBody, TestTokens.Admin()), null).StatusCode);
-            Assert.Equal(401, vHandler.FunctionHandler(Requests.Build("PUT", vBody, TestTokens.Create("raider"), pSignedAsAdminRole: true), null).StatusCode);
+            Assert.Equal(401, vHandler.FunctionHandler(Requests.Build("PUT", vBody), null).StatusCode);
+            Assert.Equal(401, vHandler.FunctionHandler(Requests.Build("PUT", vBody, TestTokens.Create("raider")), null).StatusCode);
+            // guild-1's admin token is issued for guild-1's app client, so guild-2 must not accept it
+            Assert.Equal(401, vHandler.FunctionHandler(
+                Requests.Build("PUT", vBody, TestTokens.Admin(), pClientId: TestDatabase.OtherClientId), null).StatusCode);
             Assert.Equal(401, vHandler.FunctionHandler(Requests.Build("PUT", vBody,
-                TestTokens.Create("forger", new[] { "DKP_ADMIN" }, pSigningKey: TestTokens.OtherKey), pSignedAsAdminRole: true), null).StatusCode);
+                TestTokens.Create("forger", new[] { "DKP_ADMIN" }, pSigningKey: TestTokens.OtherKey)), null).StatusCode);
         }
 
         [Fact]
         public void Admin_can_delete_a_raid()
         {
             Ok(new DeleteRaid.Function().FunctionHandler(
-                Requests.Build("DELETE", pToken: TestTokens.Admin(), pPath: Requests.Path("id", fSeed.R2.ToString()), pSignedAsAdminRole: true), null));
+                Requests.Build("DELETE", pToken: TestTokens.Admin(), pPath: Requests.Path("id", fSeed.R2.ToString())), null));
 
             using (var vContext = fDb.NewContext())
                 Assert.False(vContext.Raids.Any(r => r.IdRaid == fSeed.R2));
@@ -280,7 +296,7 @@ namespace OpenDKPShared.Test
             });
 
             Ok(new InsertOrUpdateAdjustment.Function().FunctionHandler(
-                Requests.Build("PUT", vBody, TestTokens.Admin(), pSignedAsAdminRole: true), null));
+                Requests.Build("PUT", vBody, TestTokens.Admin()), null));
 
             using (var vContext = fDb.NewContext())
                 Assert.Equal(2, vContext.Adjustments.Count(a => a.Name == "Late"));
@@ -292,9 +308,9 @@ namespace OpenDKPShared.Test
             var vHandler = new InsertOrUpdateCharacter.Function();
             string Body(string pName) => JsonConvert.SerializeObject(new { Name = pName, Class = "Wizard", Active = 1 });
 
-            var vDuplicate = vHandler.FunctionHandler(Requests.Build("PUT", Body("ALICE"), TestTokens.Admin(), pSignedAsAdminRole: true), null);
+            var vDuplicate = vHandler.FunctionHandler(Requests.Build("PUT", Body("ALICE"), TestTokens.Admin()), null);
             Assert.Equal(500, vDuplicate.StatusCode);
-            Ok(vHandler.FunctionHandler(Requests.Build("PUT", Body("Zed"), TestTokens.Admin(), pSignedAsAdminRole: true), null));
+            Ok(vHandler.FunctionHandler(Requests.Build("PUT", Body("Zed"), TestTokens.Admin()), null));
         }
 
         // ---------- User requests ----------

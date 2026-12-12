@@ -24,6 +24,7 @@ namespace OpenDKPShared.Test
         public const string OtherClientId = "guild-2";
         public const string UserPool = "us-east-2_TestPool";
         public const string WebClientId = "test-web-client";
+        public const string OtherWebClientId = "other-web-client";
         public const string AdminRole = "DkpAdminRole";
 
         private readonly SqliteConnection fConnection;
@@ -42,8 +43,8 @@ namespace OpenDKPShared.Test
             using (var vContext = NewContext())
             {
                 vContext.Database.EnsureCreated();
-                vContext.Clients.Add(NewClient(ClientId, "guild1"));
-                vContext.Clients.Add(NewClient(OtherClientId, "guild2"));
+                vContext.Clients.Add(NewClient(ClientId, "guild1", WebClientId));
+                vContext.Clients.Add(NewClient(OtherClientId, "guild2", OtherWebClientId));
                 vContext.Pools.Add(new Pools { IdPool = 1, Name = "Main", Description = "Main pool", Order = 1 });
                 vContext.SaveChanges();
             }
@@ -58,14 +59,14 @@ namespace OpenDKPShared.Test
 
         public opendkpContext NewContext() => new opendkpContext(Options);
 
-        private static Clients NewClient(string pId, string pSubdomain) => new Clients
+        private static Clients NewClient(string pId, string pSubdomain, string pWebClientId) => new Clients
         {
             ClientId = pId,
             Name = pSubdomain,
             Subdomain = pSubdomain,
             Identity = "us-east-2:identity",
             UserPool = UserPool,
-            WebClientId = WebClientId,
+            WebClientId = pWebClientId,
             AssumedRole = AdminRole
         };
 

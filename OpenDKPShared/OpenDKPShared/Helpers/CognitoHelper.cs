@@ -132,44 +132,6 @@ namespace OpenDKPShared.Helpers
             }
         }
 
-        /// <summary>
-        /// This function is designed to Compare the IAM Role associated with the  UserGroup to the ClientID passed in
-        /// If the Roles don't match, we don't allow the request to come through
-        /// </summary>
-        /// <param name="vDatabase">dbcontext</param>
-        /// <param name="pRequest">The request; its IAM identity says who the user is and its header names the client</param>
-        /// <returns></returns>
-        public static bool IsAuthorizedAdmin(opendkpContext vDatabase, APIGatewayProxyRequest pRequest)
-        {
-            //The Context Contains the Identity & Request contains the header with the client id
-            try
-            {
-                string[] vArnItems = pRequest.RequestContext.Identity.UserArn.Split('/');
-                string vAssumedRole = string.Empty;
-                string vClientId = pRequest.Headers["clientid"];
-                if (vArnItems.Length > 1)
-                    vAssumedRole = vArnItems[1];
-
-                if (!string.IsNullOrWhiteSpace(vAssumedRole))
-                {
-                    var vClientModel = vDatabase.Clients.FirstOrDefault(x => x.ClientId == vClientId);
-                    if (vClientModel != null && vClientModel.AssumedRole != null)
-                    {
-                        if (vClientModel.AssumedRole.Equals(vAssumedRole, StringComparison.InvariantCultureIgnoreCase))
-                        {
-                            return true;
-                        }
-                    }
-                }
-            }
-            catch
-            {
-                Console.WriteLine("IsAuthorizedAdmin exception encountered");
-            }
-
-            return false;
-        }
-
         private static string ClaimValue(JsonWebToken pJwt, string pType)
         {
             return pJwt.Claims.FirstOrDefault(c => c.Type == pType)?.Value;

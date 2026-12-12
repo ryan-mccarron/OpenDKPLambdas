@@ -9,7 +9,13 @@ Please do not leverage the source code you find in this repository as a standard
 
 Much refactoring is needed and any contributions are much appreciated
 
-## AWS Components
+## Deploying (this fork)
+
+The recommended way is the SAM stack in [`../infra`](../infra): one command creates the Cognito user pool, one HTTP API,
+all the functions and the site, and prepares the database. The manual steps below (API Gateway imports, an identity
+pool, IAM roles) describe the original multi-guild setup and are kept for reference.
+
+## AWS Components (original manual setup)
 The following AWS components are required to be setup within your AWS account in order for these Lambdas to function appropriately
 
 * [API Gateway](https://aws.amazon.com/api-gateway/) - You'll need to setup APIs pointing to each lambda
@@ -41,7 +47,9 @@ dotnet test --project OpenDKPShared.Test/OpenDKPShared.Test.csproj
 The tests run the shared helpers and the main handlers against an in-memory SQLite database that emulates
 MySQL's case-insensitive collation. They do not exercise MySQL itself, so check against a real MySQL 8.4 database before deploying.
 
-Every Lambda reads its database connection from the `OPENDKP_DB_CONNECTION` environment variable (previously a placeholder string edited into the source before publishing), e.g.
+Every Lambda reads its database connection from the `OPENDKP_DB_CONNECTION` environment variable (previously a placeholder string
+edited into the source before publishing), or, when that is not set, from the SSM Parameter Store SecureString named by
+`OPENDKP_DB_CONNECTION_PARAMETER` (what the SAM stack uses, so the secret is not in the function configuration). E.g.
 
 ```
 server=<rds-endpoint>;port=3306;database=opendkp;user=<user>;password=<password>;ConvertZeroDateTime=true
@@ -49,7 +57,11 @@ server=<rds-endpoint>;port=3306;database=opendkp;user=<user>;password=<password>
 
 Requests are authenticated by validating the Cognito **ID token** sent in the `cognitoinfo` header. The token is checked against
 the `UserPool` and `WebClientId` of the guild row in `clients` named by the `clientid` header. Admin actions require membership
-of the `DKP_ADMIN` group.
+of the `DKP_ADMIN` group. (The original also required the caller's IAM role from the identity pool to match the guild's
+`AssumedRole`; the validated token already binds the caller to the guild's user pool and app client, so that check was removed.)
+
+The functions that refresh caches invoke `GetSummary`/`GetAllItems` by name, prefixed with `OPENDKP_FUNCTION_PREFIX` when set
+(the SAM stack names functions `<stack>-<Name>`).
 
 ## AWS Lambda Installation/Publishing
 

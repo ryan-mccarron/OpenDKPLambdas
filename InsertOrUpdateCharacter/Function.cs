@@ -28,8 +28,7 @@ namespace InsertOrUpdateCharacter
 
             using (opendkpContext vDatabase = new opendkpContext())
             { 
-                if (!CognitoHelper.IsDkpAdmin(vDatabase, pRequest) ||
-                !CognitoHelper.IsAuthorizedAdmin(vDatabase, pRequest))
+                if (!CognitoHelper.IsDkpAdmin(vDatabase, pRequest))
                     return HttpHelper.HandleError("You do not have permission to perform this action", 401);
                 var vCognitoUser = CognitoHelper.GetCognitoUser(vDatabase, pRequest);
 

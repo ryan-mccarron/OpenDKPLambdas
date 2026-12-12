@@ -47,8 +47,7 @@ namespace AdminSettingsLambda
                     {
                         //Authorize User for POST requests only
                         var vUser = CognitoHelper.GetCognitoUser(vDatabase, pRequest);
-                        if (!CognitoHelper.IsDkpAdmin(vUser) || 
-                            !CognitoHelper.IsAuthorizedAdmin(vDatabase, pRequest))
+                        if (!CognitoHelper.IsDkpAdmin(vUser))
                             return HttpHelper.HandleError("You do not have permission to perform this action", 401);
 
                         //Process Guild Dump

@@ -56,7 +56,7 @@ namespace OpenDKPShared.Test
     {
         public static APIGatewayProxyRequest Build(string pMethod, string pBody = null, string pToken = null,
             Dictionary<string, string> pPath = null, Dictionary<string, string> pQuery = null,
-            bool pSignedAsAdminRole = false, string pClientId = TestDatabase.ClientId)
+            string pClientId = TestDatabase.ClientId)
         {
             var vHeaders = new Dictionary<string, string> { ["clientid"] = pClientId };
             if (pToken != null) vHeaders["cognitoinfo"] = pToken;
@@ -68,17 +68,7 @@ namespace OpenDKPShared.Test
                 Body = pBody,
                 Headers = vHeaders,
                 PathParameters = pPath,
-                QueryStringParameters = pQuery,
-                RequestContext = new APIGatewayProxyRequest.ProxyRequestContext
-                {
-                    Identity = new APIGatewayProxyRequest.RequestIdentity
-                    {
-                        // API Gateway fills this in for SigV4-signed calls made with the admin group's IAM role
-                        UserArn = pSignedAsAdminRole
-                            ? $"arn:aws:sts::123456789012:assumed-role/{TestDatabase.AdminRole}/CognitoIdentityCredentials"
-                            : null
-                    }
-                }
+                QueryStringParameters = pQuery
             };
         }
 

@@ -40,8 +40,7 @@ namespace AuditLambda
                 using (opendkpContext vDatabase = new opendkpContext())
                 {
                     //Authorized Users only for Audit information
-                    if (!CognitoHelper.IsDkpAdmin(vDatabase, pRequest) ||
-                        !CognitoHelper.IsAuthorizedAdmin(vDatabase, pRequest))
+                    if (!CognitoHelper.IsDkpAdmin(vDatabase, pRequest))
                         return HttpHelper.HandleError("You do not have permission to perform this action", 401);
 
                     if (pRequest.HttpMethod.Equals("GET", StringComparison.InvariantCultureIgnoreCase))

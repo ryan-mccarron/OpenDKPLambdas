@@ -28,6 +28,20 @@ namespace OpenDKPShared.DBModels
         public const string ConnectionStringVariable = "OPENDKP_DB_CONNECTION";
 
         /// <summary>
+        /// Environment variable naming an SSM Parameter Store SecureString that holds the connection string.
+        /// Used in AWS (the SAM template sets it) when <see cref="ConnectionStringVariable"/> is not set, so the
+        /// secret never appears in the function configuration. Read once per Lambda container.
+        /// </summary>
+        public const string ConnectionParameterVariable = "OPENDKP_DB_CONNECTION_PARAMETER";
+
+        /// <summary>
+        /// Test seam: reads a SecureString parameter (name =&gt; decrypted value).
+        /// </summary>
+        internal static Func<string, string> ParameterReader { get; set; } = ReadSecureParameter;
+
+        private static string fParameterConnectionString;
+
+        /// <summary>
         /// Test seam: when set, contexts created with the parameterless constructor use these options
         /// instead of the connection string from <see cref="ConnectionStringVariable"/>.
         /// </summary>
@@ -47,11 +61,43 @@ namespace OpenDKPShared.DBModels
         {
             if (!optionsBuilder.IsConfigured)
             {
-                var vConnectionString = Environment.GetEnvironmentVariable(ConnectionStringVariable);
-                if (string.IsNullOrWhiteSpace(vConnectionString))
-                    throw new InvalidOperationException(
-                        $"The {ConnectionStringVariable} environment variable must be set to the MySQL connection string.");
-                optionsBuilder.UseMySQL(vConnectionString);
+                optionsBuilder.UseMySQL(ResolveConnectionString());
+            }
+        }
+
+        /// <summary>
+        /// The connection string from <see cref="ConnectionStringVariable"/>, else from the SSM parameter named by
+        /// <see cref="ConnectionParameterVariable"/> (cached for the life of the process).
+        /// </summary>
+        internal static string ResolveConnectionString()
+        {
+            var vConnectionString = Environment.GetEnvironmentVariable(ConnectionStringVariable);
+            if (!string.IsNullOrWhiteSpace(vConnectionString))
+                return vConnectionString;
+
+            if (fParameterConnectionString != null)
+                return fParameterConnectionString;
+
+            var vParameterName = Environment.GetEnvironmentVariable(ConnectionParameterVariable);
+            if (string.IsNullOrWhiteSpace(vParameterName))
+                throw new InvalidOperationException(
+                    $"Set {ConnectionStringVariable} to the MySQL connection string, or {ConnectionParameterVariable} to the SSM parameter holding it.");
+
+            var vValue = ParameterReader(vParameterName);
+            if (string.IsNullOrWhiteSpace(vValue))
+                throw new InvalidOperationException($"SSM parameter {vParameterName} is empty.");
+            fParameterConnectionString = vValue;
+            return vValue;
+        }
+
+        internal static void ResetCachedConnectionString() => fParameterConnectionString = null;
+
+        private static string ReadSecureParameter(string pName)
+        {
+            using (var vClient = new Amazon.SimpleSystemsManagement.AmazonSimpleSystemsManagementClient())
+            {
+                var vRequest = new Amazon.SimpleSystemsManagement.Model.GetParameterRequest { Name = pName, WithDecryption = true };
+                return vClient.GetParameterAsync(vRequest).GetAwaiter().GetResult().Parameter.Value;
             }
         }
 
