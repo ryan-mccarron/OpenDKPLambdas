@@ -126,7 +126,7 @@ namespace OpenDKPShared.Test
             var vHandler = new AdminSettingsLambda.Function();
             string vBody = JsonConvert.SerializeObject(new AdminSettings
             {
-                SettingName = "summary_cards", SettingValue = "{\"a\":1}", UpdatedBy = "admin-user", UpdatedTimestamp = DateTime.Now
+                SettingName = "summary_cards", SettingValue = "{\"a\":1}", UpdatedBy = "someone-else", UpdatedTimestamp = new DateTime(2001, 1, 1)
             });
 
             Assert.Equal(401, vHandler.FunctionHandler(Requests.Build("POST", vBody, TestTokens.Create("raider")), null).StatusCode);
@@ -136,6 +136,9 @@ namespace OpenDKPShared.Test
             var vSetting = JObject.Parse((string)Ok(vHandler.FunctionHandler(
                 Requests.Build("GET", pPath: Requests.Path("setting", "SUMMARY_CARDS")), null)));
             Assert.Equal("{\"a\":1}", (string)vSetting["SettingValue"]);
+            // Who and when come from the validated token and the server clock, not from the body
+            Assert.Equal("admin-user", (string)vSetting["UpdatedBy"]);
+            Assert.True((DateTime)vSetting["UpdatedTimestamp"] > DateTime.UtcNow.AddMinutes(-5));
         }
 
         // ---------- Cache refresh between Lambdas ----------

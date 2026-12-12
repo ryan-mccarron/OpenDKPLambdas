@@ -46,7 +46,8 @@ namespace AdminSettingsLambda
                     if ( pRequest.HttpMethod == "POST")
                     {
                         //Authorize User for POST requests only
-                        if (!CognitoHelper.IsDkpAdmin(vDatabase, pRequest) || 
+                        var vUser = CognitoHelper.GetCognitoUser(vDatabase, pRequest);
+                        if (!CognitoHelper.IsDkpAdmin(vUser) || 
                             !CognitoHelper.IsAuthorizedAdmin(vDatabase, pRequest))
                             return HttpHelper.HandleError("You do not have permission to perform this action", 401);
 
@@ -85,8 +86,9 @@ namespace AdminSettingsLambda
                                 vDatabase.Add(vAdminModel);
                             }
                             vAdminModel.SettingValue = vInputModel.SettingValue;
-                            vAdminModel.UpdatedBy = vInputModel.UpdatedBy;
-                            vAdminModel.UpdatedTimestamp = vInputModel.UpdatedTimestamp;
+                            //Record who changed it from the validated token, not from the request body
+                            vAdminModel.UpdatedBy = vUser.Username;
+                            vAdminModel.UpdatedTimestamp = DateTime.UtcNow;
                             vAdminModel.ClientId = vClientId;
                             vDatabase.SaveChanges();
                             //Serialize the setting's own fields: EF has attached the Client navigation, which loops back
