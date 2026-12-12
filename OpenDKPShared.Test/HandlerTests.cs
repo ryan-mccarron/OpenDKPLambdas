@@ -174,7 +174,7 @@ namespace OpenDKPShared.Test
             {
                 Name = "New raid",
                 Timestamp = DateTime.Now.AddHours(-1),
-                UpdatedBy = "admin-user",
+                UpdatedBy = "someone-else",
                 UpdatedTimestamp = DateTime.Now,
                 Pool = new { IdPool = 1 },
                 Ticks = new[] { new { Description = "Kill", Value = 3, Attendees = new[] { "alice", "Newbie" } } },
@@ -198,6 +198,7 @@ namespace OpenDKPShared.Test
                 Assert.Equal(TestDatabase.ClientId, vContext.Characters.Single(c => c.Name == "Newbie").ClientId);
                 Assert.Equal(("Shield", 7.0), (vRaid.ItemsXCharacters.Single().Item.Name, vRaid.ItemsXCharacters.Single().Dkp));
                 Assert.Equal("Raid Created", vContext.Audit.Single().Action);
+                Assert.Equal("admin-user", vRaid.UpdatedBy);
             }
             Assert.Equal(new[] { "GetAllItems", "GetSummary" }, fDb.LambdaInvocations.Select(i => i.Function).OrderBy(f => f));
         }

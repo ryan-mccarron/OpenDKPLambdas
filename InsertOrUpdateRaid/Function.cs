@@ -76,7 +76,7 @@ namespace InsertOrUpdateRaid
                     vRaid.Name = vModel.Name;
                     vRaid.Timestamp = vModel.Timestamp;
                     vRaid.UpdatedTimestamp = DateTime.Now;
-                    vRaid.UpdatedBy = vModel.UpdatedBy;
+                    vRaid.UpdatedBy = pCognitoUser.Username;
                     vRaid.IdPool = vModel.Pool.IdPool;
                     vRaid.ClientId = vClientId;
 
@@ -215,6 +215,9 @@ namespace InsertOrUpdateRaid
             {
                 //Populate Model
                 dynamic vModel = JsonConvert.DeserializeObject(pRequest.Body);
+                //Who and when come from the validated token and the server clock, not from the body
+                vModel.UpdatedBy = pCognitoUser.Username;
+                vModel.UpdatedTimestamp = DateTime.Now;
                 using (var dbContextTransaction = pDatabase.Database.BeginTransaction())
                 {
                     Dictionary<string, Characters> vCharacterModels = RaidHelper.GetCharacterModels(pDatabase, vClientId, vModel);
