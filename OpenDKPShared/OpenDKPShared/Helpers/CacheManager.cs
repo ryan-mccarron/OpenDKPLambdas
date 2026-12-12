@@ -1,5 +1,4 @@
-﻿using Amazon.Lambda.APIGatewayEvents;
-using Amazon.Lambda.Model;
+﻿using Amazon.Lambda.Model;
 using Newtonsoft.Json;
 using OpenDKPShared.ClientModels;
 using OpenDKPShared.DBModels;
@@ -26,7 +25,7 @@ namespace OpenDKPShared.Helpers
             Cache vReturnModel = null;
             try
             {
-                vReturnModel = pContext.Cache.FirstOrDefault(x => x.ClientId.Equals(pClientId) && x.CacheName.Equals(pCacheName, StringComparison.InvariantCultureIgnoreCase));
+                vReturnModel = pContext.Cache.FirstOrDefault(x => x.ClientId == pClientId && x.CacheName == pCacheName);
             }
             catch(Exception vException)
             {
@@ -41,13 +40,13 @@ namespace OpenDKPShared.Helpers
         /// <param name="pContext">The database context in which to set the cache in</param>
         /// <param name="pCacheName">The name of the cache you are storing, case-insensitive</param>
         /// <param name="pCacheValue">The value to be stored for this cache</param>
-        /// <param name="pCacheExpires">The time the cache should expire</param>
+        /// <param name="pCacheExpires">The time the cache should expire, defaults to 12 hours from now</param>
         public static void SetCache(opendkpContext pContext, string pCacheName, string pCacheValue, string pClientId, DateTime? pCacheExpires = null)
         {
-            if (pCacheExpires == null) pCacheExpires = DateTime.Now.AddHours(12);
+            DateTime vExpires = pCacheExpires ?? DateTime.Now.AddHours(12);
             try
             {
-                Cache vCachedSummary = pContext.Cache.FirstOrDefault(x => x.ClientId.Equals(pClientId) && x.CacheName.Equals(pCacheName, StringComparison.InvariantCultureIgnoreCase));
+                Cache vCachedSummary = pContext.Cache.FirstOrDefault(x => x.ClientId == pClientId && x.CacheName == pCacheName);
                 if (vCachedSummary == null)
                 {
                     vCachedSummary = new Cache{
@@ -57,9 +56,9 @@ namespace OpenDKPShared.Helpers
                     pContext.Add<Cache>(vCachedSummary);
                 }
                 vCachedSummary.CacheUpdated = DateTime.Now;
-                vCachedSummary.CacheExpires = DateTime.Now.AddHours(12);
+                vCachedSummary.CacheExpires = vExpires;
                 vCachedSummary.CacheValue = pCacheValue;
-                
+
                 pContext.SaveChanges();
             }
             catch(Exception vException)
@@ -89,34 +88,41 @@ namespace OpenDKPShared.Helpers
         /// Async function to update the summary cache, ultimately calls a Lambda
         /// </summary>
         /// <returns></returns>
-        public static async Task<int> UpdateSummaryCacheAsync(string pClientId)
+        public static Task<int> UpdateSummaryCacheAsync(string pClientId)
         {
-            APIGatewayProxyRequest vProxyRequest = new APIGatewayProxyRequest();
-            vProxyRequest.Headers = new Dictionary<string, string>
-                {
-                    { "forceCache", "" },
-                    { "clientid", pClientId }
-                };
-            string vPayload = JsonConvert.SerializeObject(vProxyRequest);
-            InvokeResponse vResponse = await LambdaHelper.InvokeLambdaAsync("GetSummary", vPayload);
-            return vResponse.StatusCode;
+            return InvokeForceCacheAsync("GetSummary", pClientId);
         }
 
         /// <summary>
         /// Async function to update the items cache, ultimately calls another lambda
         /// </summary>
         /// <returns></returns>
-        public static async Task<int> UpdateItemCacheAsync(string pClientId)
+        public static Task<int> UpdateItemCacheAsync(string pClientId)
         {
-            APIGatewayProxyRequest vProxyRequest = new APIGatewayProxyRequest();
-            vProxyRequest.Headers = new Dictionary<string, string>
+            return InvokeForceCacheAsync("GetAllItems", pClientId);
+        }
+
+        /// <summary>
+        /// Builds the same event shape API Gateway sends (camelCase "headers"), so the target Lambda's
+        /// System.Text.Json serializer binds it to APIGatewayProxyRequest.Headers.
+        /// </summary>
+        internal static string BuildForceCachePayload(string pClientId)
+        {
+            var vPayload = new
+            {
+                headers = new Dictionary<string, string>
                 {
                     { "forceCache", "" },
                     { "clientid", pClientId }
-                };
-            string vPayload = JsonConvert.SerializeObject(vProxyRequest);
-            InvokeResponse vResponse = await LambdaHelper.InvokeLambdaAsync("GetAllItems", vPayload);
-            return vResponse.StatusCode;
+                }
+            };
+            return System.Text.Json.JsonSerializer.Serialize(vPayload);
+        }
+
+        private static async Task<int> InvokeForceCacheAsync(string pFunctionName, string pClientId)
+        {
+            InvokeResponse vResponse = await LambdaHelper.InvokeLambdaAsync(pFunctionName, BuildForceCachePayload(pClientId));
+            return vResponse.StatusCode ?? 0;
         }
     }
 }

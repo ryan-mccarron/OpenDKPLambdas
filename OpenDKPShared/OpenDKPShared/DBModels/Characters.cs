@@ -11,6 +11,8 @@ namespace OpenDKPShared.DBModels
             ItemsXCharacters = new HashSet<ItemsXCharacters>();
             TicksXCharacters = new HashSet<TicksXCharacters>();
             UserXCharacter = new HashSet<UserXCharacter>();
+            // Matches the column default; EF always sends Active (see opendkpContext), so 0 is stored as 0
+            Active = 1;
         }
 
         public string ClientId { get; set; }

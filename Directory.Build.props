@@ -1,0 +1,13 @@
+<Project>
+  <!-- Settings shared by every project under api/. -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <LangVersion>latest</LangVersion>
+    <!-- The original code predates nullable reference types and implicit usings; keep them off
+         so the upgrade does not introduce thousands of new warnings or name clashes. -->
+    <Nullable>disable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <GenerateRuntimeConfigurationFiles>true</GenerateRuntimeConfigurationFiles>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+</Project>

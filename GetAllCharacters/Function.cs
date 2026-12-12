@@ -7,7 +7,7 @@ using OpenDKPShared.DBModels;
 using OpenDKPShared.Helpers;
 
 // Assembly attribute to enable the Lambda function's JSON input to be converted into a .NET class.
-[assembly: LambdaSerializer(typeof(Amazon.Lambda.Serialization.Json.JsonSerializer))]
+[assembly: LambdaSerializer(typeof(Amazon.Lambda.Serialization.SystemTextJson.DefaultLambdaJsonSerializer))]
 
 namespace GetAllCharacters
 {
@@ -33,7 +33,7 @@ namespace GetAllCharacters
                     {
                         string vAccountName = pRequest.PathParameters["account"].Trim();
                         var vTmpList = vDatabase.UserXCharacter
-                                            .Where(x => x.ClientId.Equals(vClientId) && x.User.Trim().Equals(vAccountName, StringComparison.InvariantCultureIgnoreCase)).ToList();
+                                            .Where(x => x.ClientId == vClientId && x.User.Trim() == vAccountName).ToList();
                         var vResult = new List<Characters>();
                         var vList = new List<int>();
                         foreach(var vCharacter in vTmpList)

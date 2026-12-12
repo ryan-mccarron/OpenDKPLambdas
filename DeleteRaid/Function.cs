@@ -5,7 +5,7 @@ using OpenDKPShared.Helpers;
 using OpenDKPShared.DBModels;
 
 // Assembly attribute to enable the Lambda function's JSON input to be converted into a .NET class.
-[assembly: LambdaSerializer(typeof(Amazon.Lambda.Serialization.Json.JsonSerializer))]
+[assembly: LambdaSerializer(typeof(Amazon.Lambda.Serialization.SystemTextJson.DefaultLambdaJsonSerializer))]
 
 namespace DeleteRaid
 {
@@ -30,10 +30,10 @@ namespace DeleteRaid
                     using (opendkpContext vDatabase = new opendkpContext())
                     {
                         //Authorized Users only for Deleting Raids
-                        if (!CognitoHelper.IsDkpAdmin(pRequest) ||
+                        if (!CognitoHelper.IsDkpAdmin(vDatabase, pRequest) ||
                         !CognitoHelper.IsAuthorizedAdmin(vDatabase, pRequest))
                             return HttpHelper.HandleError("You do not have permission to perform this action", 401);
-                        var vCognitoUser = CognitoHelper.GetCognitoUser(pRequest.Headers["cognitoinfo"]);
+                        var vCognitoUser = CognitoHelper.GetCognitoUser(vDatabase, pRequest);
 
                         //We need to retrieve the ClientId for multitenancy purposes
                         var vClientId = pRequest.Headers["clientid"];

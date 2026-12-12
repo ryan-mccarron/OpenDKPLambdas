@@ -22,8 +22,9 @@ namespace OpenDKPShared.Helpers
             //If we don't find the item by it's ID
             if ( vFoundItem == null )
             {
+                string vItemName = pItem.Name.Trim();
                 vFoundItem = pDBContext.Items
-                                     .FirstOrDefault<Items>(x => x.Name.Trim().Equals(pItem.Name.Trim(), StringComparison.InvariantCultureIgnoreCase));
+                                     .FirstOrDefault<Items>(x => x.Name.Trim() == vItemName);
 
                 //If we don't find the item by it's name
                 if ( vFoundItem == null )

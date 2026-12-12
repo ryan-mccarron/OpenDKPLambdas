@@ -7,7 +7,7 @@ using OpenDKPShared.DBModels;
 using Newtonsoft.Json;
 
 // Assembly attribute to enable the Lambda function's JSON input to be converted into a .NET class.
-[assembly: LambdaSerializer(typeof(Amazon.Lambda.Serialization.Json.JsonSerializer))]
+[assembly: LambdaSerializer(typeof(Amazon.Lambda.Serialization.SystemTextJson.DefaultLambdaJsonSerializer))]
 
 namespace GetCharacter
 {
@@ -33,8 +33,7 @@ namespace GetCharacter
                     string vCharacterName = pRequest.PathParameters["character"];
                     using (opendkpContext vDatabase = new opendkpContext())
                     {
-                        var vResult = vDatabase.Characters.First(x => x.ClientId.Equals(vClientId) &&
-                                        x.Name.Equals(vCharacterName, StringComparison.InvariantCultureIgnoreCase));
+                        var vResult = vDatabase.Characters.First(x => x.ClientId == vClientId && x.Name == vCharacterName);
 
                         vResult.SummaryModel = CacheManager.GetPlayerSummary(vDatabase, vCharacterName, vClientId);
                         vResponse = HttpHelper.HandleResponse(vResult, 200);

@@ -27,15 +27,38 @@ The following AWS components are required to be setup within your AWS account in
 ## AWS RDS Instance Setup/Config
 * Visit the README.ME file in ./database-schema directory
 
+## Build, test and configuration (this fork)
+
+Targets .NET 10 (Lambda runtime `dotnet10`), EF Core 10 with Oracle's `MySql.EntityFrameworkCore` provider, and MySQL 8.4.
+Package versions are managed centrally in `Directory.Packages.props`.
+
+``` bash
+# from api/
+dotnet build OpenDKPLambdas.sln
+dotnet test --project OpenDKPShared.Test/OpenDKPShared.Test.csproj
+```
+
+The tests run the shared helpers and the main handlers against an in-memory SQLite database that emulates
+MySQL's case-insensitive collation. They do not exercise MySQL itself, so check against a real MySQL 8.4 database before deploying.
+
+Every Lambda reads its database connection from the `OPENDKP_DB_CONNECTION` environment variable (previously a placeholder string edited into the source before publishing), e.g.
+
+```
+server=<rds-endpoint>;port=3306;database=opendkp;user=<user>;password=<password>;ConvertZeroDateTime=true
+```
+
+Requests are authenticated by validating the Cognito **ID token** sent in the `cognitoinfo` header. The token is checked against
+the `UserPool` and `WebClientId` of the guild row in `clients` named by the `clientid` header. Admin actions require membership
+of the `DKP_ADMIN` group.
+
 ## AWS Lambda Installation/Publishing
 
 ``` bash
-# clone the repo
-$ git clone https://github.com/Moncleared/OpenDKPLambdas.git
+# from api/ (installs Amazon.Lambda.Tools from .config/dotnet-tools.json)
+dotnet tool restore
+cd GetSummary
+dotnet lambda deploy-function <FunctionName> --function-runtime dotnet10
 ```
-Open the OpenDKPLambdas.sln file with Visual Studio 201X
-
-I personally use AWS Toolkit for Visual Studio 2017, this allows you to right click and publish Lambdas directly from VS. Alternatively, the ideal situation would be to create a build pipeline that upon commit builds and publishes lambdas for you.
 
 ## Usage
 Each Project represents one or more lambdas that should be published

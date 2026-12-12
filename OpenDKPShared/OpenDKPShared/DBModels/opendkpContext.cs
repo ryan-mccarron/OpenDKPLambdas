@@ -21,11 +21,37 @@ namespace OpenDKPShared.DBModels
         public virtual DbSet<UserRequests> UserRequests { get; set; }
         public virtual DbSet<UserXCharacter> UserXCharacter { get; set; }
 
+        /// <summary>
+        /// Environment variable holding the MySQL connection string, e.g.
+        /// server=host;port=3306;user=opendkp;password=...;database=opendkp;ConvertZeroDateTime=true
+        /// </summary>
+        public const string ConnectionStringVariable = "OPENDKP_DB_CONNECTION";
+
+        /// <summary>
+        /// Test seam: when set, contexts created with the parameterless constructor use these options
+        /// instead of the connection string from <see cref="ConnectionStringVariable"/>.
+        /// </summary>
+        internal static DbContextOptions<opendkpContext> OptionsOverride { get; set; }
+
+        public opendkpContext()
+            : base(OptionsOverride ?? new DbContextOptions<opendkpContext>())
+        {
+        }
+
+        public opendkpContext(DbContextOptions<opendkpContext> options)
+            : base(options)
+        {
+        }
+
         protected override void OnConfiguring(DbContextOptionsBuilder optionsBuilder)
         {
             if (!optionsBuilder.IsConfigured)
             {
-                optionsBuilder.UseMySql("server=#server#;port=3306;user=#username#;password=#password#;database=#dbname#;Convert Zero Datetime=True");
+                var vConnectionString = Environment.GetEnvironmentVariable(ConnectionStringVariable);
+                if (string.IsNullOrWhiteSpace(vConnectionString))
+                    throw new InvalidOperationException(
+                        $"The {ConnectionStringVariable} environment variable must be set to the MySQL connection string.");
+                optionsBuilder.UseMySQL(vConnectionString);
             }
         }
 
@@ -38,14 +64,14 @@ namespace OpenDKPShared.DBModels
                 entity.ToTable("adjustments");
 
                 entity.HasIndex(e => e.ClientId)
-                    .HasName("fkey_adjust_clientid_idx");
+                    .HasDatabaseName("fkey_adjust_clientid_idx");
 
                 entity.HasIndex(e => e.IdAdjustment)
-                    .HasName("id_adjustment_UNIQUE")
+                    .HasDatabaseName("id_adjustment_UNIQUE")
                     .IsUnique();
 
                 entity.HasIndex(e => e.IdCharacter)
-                    .HasName("fk_adjust_char_id_idx");
+                    .HasDatabaseName("fk_adjust_char_id_idx");
 
                 entity.Property(e => e.IdAdjustment)
                     .HasColumnName("id_adjustment")
@@ -96,11 +122,7 @@ namespace OpenDKPShared.DBModels
                 entity.ToTable("admin_settings");
 
                 entity.HasIndex(e => e.ClientId)
-                    .HasName("fkey_admin_clientId_idx");
-
-                entity.HasIndex(e => e.SettingName)
-                    .HasName("setting_name_UNIQUE")
-                    .IsUnique();
+                    .HasDatabaseName("fkey_admin_clientId_idx");
 
                 entity.Property(e => e.SettingName)
                     .HasColumnName("setting_name")
@@ -136,10 +158,10 @@ namespace OpenDKPShared.DBModels
                 entity.ToTable("audit");
 
                 entity.HasIndex(e => e.ClientId)
-                    .HasName("fkey_audit_clientid_idx");
+                    .HasDatabaseName("fkey_audit_clientid_idx");
 
                 entity.HasIndex(e => e.Id)
-                    .HasName("id_UNIQUE")
+                    .HasDatabaseName("id_UNIQUE")
                     .IsUnique();
 
                 entity.Property(e => e.Id)
@@ -172,7 +194,7 @@ namespace OpenDKPShared.DBModels
                 entity.ToTable("cache");
 
                 entity.HasIndex(e => e.Id)
-                    .HasName("id_UNIQUE")
+                    .HasDatabaseName("id_UNIQUE")
                     .IsUnique();
 
                 entity.Property(e => e.Id)
@@ -209,14 +231,15 @@ namespace OpenDKPShared.DBModels
                 entity.ToTable("characters");
 
                 entity.HasIndex(e => e.ClientId)
-                    .HasName("fkey_clientid_idx");
+                    .HasDatabaseName("fkey_clientid_idx");
 
                 entity.HasIndex(e => e.IdCharacter)
-                    .HasName("id_UNIQUE")
+                    .HasDatabaseName("id_UNIQUE")
                     .IsUnique();
 
-                entity.HasIndex(e => e.Name)
-                    .HasName("name_UNIQUE")
+                // Character names are unique per guild (client), not across the whole database.
+                entity.HasIndex(e => new { e.ClientId, e.Name })
+                    .HasDatabaseName("client_name_UNIQUE")
                     .IsUnique();
 
                 entity.Property(e => e.IdCharacter)
@@ -228,10 +251,13 @@ namespace OpenDKPShared.DBModels
                     .HasColumnName("clientId")
                     .HasMaxLength(256);
 
+                // ValueGeneratedNever: otherwise EF omits Active when it is 0 (the CLR default) and the
+                // column default of 1 wins, so characters inserted as inactive were stored as active.
                 entity.Property(e => e.Active)
                     .HasColumnName("active")
                     .HasColumnType("tinyint(4)")
-                    .HasDefaultValueSql("'1'");
+                    .HasDefaultValueSql("'1'")
+                    .ValueGeneratedNever();
 
                 entity.Property(e => e.Class)
                     .HasColumnName("class")
@@ -284,7 +310,7 @@ namespace OpenDKPShared.DBModels
                 entity.ToTable("clients");
 
                 entity.HasIndex(e => e.ClientId)
-                    .HasName("clientId_UNIQUE")
+                    .HasDatabaseName("clientId_UNIQUE")
                     .IsUnique();
 
                 entity.Property(e => e.ClientId)
@@ -356,19 +382,19 @@ namespace OpenDKPShared.DBModels
                 entity.ToTable("items_x_characters");
 
                 entity.HasIndex(e => e.CharacterId)
-                    .HasName("fkey_items_character_idx");
+                    .HasDatabaseName("fkey_items_character_idx");
 
                 entity.HasIndex(e => e.ClientId)
-                    .HasName("fkey_items_clientId_idx");
+                    .HasDatabaseName("fkey_items_clientId_idx");
 
                 entity.HasIndex(e => e.ItemId)
-                    .HasName("fkey_items_item_idx");
+                    .HasDatabaseName("fkey_items_item_idx");
 
                 entity.HasIndex(e => e.RaidId)
-                    .HasName("fkey_items_raid_id_idx");
+                    .HasDatabaseName("fkey_items_raid_id_idx");
 
                 entity.HasIndex(e => e.TransactionId)
-                    .HasName("transaction_id_UNIQUE")
+                    .HasDatabaseName("transaction_id_UNIQUE")
                     .IsUnique();
 
                 entity.Property(e => e.TransactionId)
@@ -427,7 +453,7 @@ namespace OpenDKPShared.DBModels
                 entity.ToTable("pools");
 
                 entity.HasIndex(e => e.IdPool)
-                    .HasName("id_UNIQUE")
+                    .HasDatabaseName("id_UNIQUE")
                     .IsUnique();
 
                 entity.Property(e => e.IdPool)
@@ -456,13 +482,13 @@ namespace OpenDKPShared.DBModels
                 entity.ToTable("raids");
 
                 entity.HasIndex(e => e.ClientId)
-                    .HasName("fkey_raids_clientid_idx");
+                    .HasDatabaseName("fkey_raids_clientid_idx");
 
                 entity.HasIndex(e => e.IdPool)
-                    .HasName("fkey_raids_pool_id_idx");
+                    .HasDatabaseName("fkey_raids_pool_id_idx");
 
                 entity.HasIndex(e => e.IdRaid)
-                    .HasName("id_raid_UNIQUE")
+                    .HasDatabaseName("id_raid_UNIQUE")
                     .IsUnique();
 
                 entity.Property(e => e.IdRaid)
@@ -514,13 +540,13 @@ namespace OpenDKPShared.DBModels
                 entity.ToTable("ticks");
 
                 entity.HasIndex(e => e.ClientId)
-                    .HasName("fkey_entries_clientId_idx");
+                    .HasDatabaseName("fkey_entries_clientId_idx");
 
                 entity.HasIndex(e => e.RaidId)
-                    .HasName("fkey_entries_raids_id_idx");
+                    .HasDatabaseName("fkey_entries_raids_id_idx");
 
                 entity.HasIndex(e => e.TickId)
-                    .HasName("tick_id_UNIQUE")
+                    .HasDatabaseName("tick_id_UNIQUE")
                     .IsUnique();
 
                 entity.Property(e => e.TickId)
@@ -563,17 +589,17 @@ namespace OpenDKPShared.DBModels
                 entity.ToTable("ticks_x_characters");
 
                 entity.HasIndex(e => e.ClientId)
-                    .HasName("fkey_tick_clientId_idx");
+                    .HasDatabaseName("fkey_tick_clientId_idx");
 
                 entity.HasIndex(e => e.Id)
-                    .HasName("id_UNIQUE")
+                    .HasDatabaseName("id_UNIQUE")
                     .IsUnique();
 
                 entity.HasIndex(e => e.IdCharacter)
-                    .HasName("fkey_tick_charId_idx");
+                    .HasDatabaseName("fkey_tick_charId_idx");
 
                 entity.HasIndex(e => e.IdTick)
-                    .HasName("fkey_tick_tickId_idx");
+                    .HasDatabaseName("fkey_tick_tickId_idx");
 
                 entity.Property(e => e.Id)
                     .HasColumnName("id")
@@ -617,10 +643,10 @@ namespace OpenDKPShared.DBModels
                 entity.ToTable("user_requests");
 
                 entity.HasIndex(e => e.ClientId)
-                    .HasName("fkey_userrequests_clientId_idx");
+                    .HasDatabaseName("fkey_userrequests_clientId_idx");
 
                 entity.HasIndex(e => e.Id)
-                    .HasName("id_UNIQUE")
+                    .HasDatabaseName("id_UNIQUE")
                     .IsUnique();
 
                 entity.Property(e => e.Id)
@@ -675,10 +701,10 @@ namespace OpenDKPShared.DBModels
                 entity.ToTable("user_x_character");
 
                 entity.HasIndex(e => e.ClientId)
-                    .HasName("fkey_clientId_idx");
+                    .HasDatabaseName("fkey_clientId_idx");
 
                 entity.HasIndex(e => e.IdCharacter)
-                    .HasName("userCharFkey_idx");
+                    .HasDatabaseName("userCharFkey_idx");
 
                 entity.Property(e => e.User)
                     .HasColumnName("user")

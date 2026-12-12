@@ -1,20 +1,39 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
-    <TargetFramework>netcoreapp2.1</TargetFramework>
-
-    <IsPackable>false</IsPackable>
+    <!-- xunit v3 test projects are executables -->
+    <OutputType>Exe</OutputType>
   </PropertyGroup>
 
   <ItemGroup>
-    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="15.7.0" />
-    <PackageReference Include="xunit" Version="2.3.1" />
-    <PackageReference Include="xunit.runner.visualstudio" Version="2.3.1" />
-    <DotNetCliToolReference Include="dotnet-xunit" Version="2.3.1" />
+    <PackageReference Include="Microsoft.NET.Test.Sdk" />
+    <PackageReference Include="xunit.v3" />
+    <PackageReference Include="xunit.runner.visualstudio" />
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Sqlite" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Content Include="xunit.runner.json" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
   <ItemGroup>
     <ProjectReference Include="..\OpenDKPShared\OpenDKPShared\OpenDKPShared.csproj" />
+    <ProjectReference Include="..\GetSummary\GetSummary.csproj" />
+    <ProjectReference Include="..\GetAllRaids\GetAllRaids.csproj" />
+    <ProjectReference Include="..\GetRaidById\GetRaidById.csproj" />
+    <ProjectReference Include="..\GetAllCharacters\GetAllCharacters.csproj" />
+    <ProjectReference Include="..\GetCharacter\GetCharacter.csproj" />
+    <ProjectReference Include="..\GetItemsByCharacter\GetItemsByCharacter.csproj" />
+    <ProjectReference Include="..\GetAdjustmentsByCharacter\GetAdjustmentsByCharacter.csproj" />
+    <ProjectReference Include="..\GetAllItems\GetAllItems.csproj" />
+    <ProjectReference Include="..\GetAllAdjustments\GetAllAdjustments.csproj" />
+    <ProjectReference Include="..\GetRaidsByCharacter\GetRaidsByCharacter.csproj" />
+    <ProjectReference Include="..\InsertOrUpdateRaid\InsertOrUpdateRaid.csproj" />
+    <ProjectReference Include="..\InsertOrUpdateAdjustment\InsertOrUpdateAdjustment.csproj" />
+    <ProjectReference Include="..\InsertOrUpdateCharacter\InsertOrUpdateCharacter.csproj" />
+    <ProjectReference Include="..\DeleteRaid\DeleteRaid.csproj" />
+    <ProjectReference Include="..\UserRequestsLambda\UserRequestsLambda.csproj" />
+    <ProjectReference Include="..\AdminSettings\AdminSettings.csproj" />
   </ItemGroup>
 
 </Project>

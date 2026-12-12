@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
 using Amazon;
@@ -11,7 +12,7 @@ using OpenDKPShared.DBModels;
 using OpenDKPShared.Helpers;
 
 // Assembly attribute to enable the Lambda function's JSON input to be converted into a .NET class.
-[assembly: LambdaSerializer(typeof(Amazon.Lambda.Serialization.Json.JsonSerializer))]
+[assembly: LambdaSerializer(typeof(Amazon.Lambda.Serialization.SystemTextJson.DefaultLambdaJsonSerializer))]
 
 namespace CognitoAPIs
 {
@@ -35,14 +36,13 @@ namespace CognitoAPIs
                 using (opendkpContext vDatabase = new opendkpContext())
                 {
                     //Authorized Users only for Audit information
-                    if (!CognitoHelper.IsDkpAdmin(pRequest) ||
+                    if (!CognitoHelper.IsDkpAdmin(vDatabase, pRequest) ||
                     !CognitoHelper.IsAuthorizedAdmin(vDatabase, pRequest))
                         return HttpHelper.HandleError("You do not have permission to perform this action", 401);
 
                     //No validation on header because it's pre-performed above in the CognitoHelper
-                    pUserPool = vDatabase.Clients.
-                        FirstOrDefault(x => x.ClientId.Equals(pRequest.Headers["clientid"],
-                                            StringComparison.InvariantCultureIgnoreCase)).UserPool;
+                    string vClientId = pRequest.Headers["clientid"];
+                    pUserPool = vDatabase.Clients.First(x => x.ClientId == vClientId).UserPool;
                 }
 
                 if ( pRequest.HttpMethod == "GET")
@@ -78,7 +78,7 @@ namespace CognitoAPIs
         private async Task<object> GetAllUsersAsync(string pUserPool)
         {
             AmazonCognitoIdentityProviderClient provider =
-                new AmazonCognitoIdentityProviderClient(RegionEndpoint.USEast2);
+                new AmazonCognitoIdentityProviderClient(RegionOf(pUserPool));
 
             ListUsersRequest vRequest = new ListUsersRequest
             {
@@ -90,18 +90,27 @@ namespace CognitoAPIs
                 UserPoolId = pUserPool
             });
             ListUsersResponse vResponse = await provider.ListUsersAsync(vRequest);
+            //AWS SDK v4 leaves empty collections null
             var vReturn = new
             {
-                Admins = vGroupResponse.Users,
-                AllUsers = vResponse.Users
+                Admins = vGroupResponse.Users ?? new List<UserType>(),
+                AllUsers = vResponse.Users ?? new List<UserType>()
             };
             return vReturn;
+        }
+
+        /// <summary>
+        /// A user pool id is prefixed with its region, e.g. us-east-2_AbC123
+        /// </summary>
+        private static RegionEndpoint RegionOf(string pUserPool)
+        {
+            return RegionEndpoint.GetBySystemName(pUserPool.Split('_')[0]);
         }
 
         private async Task<string> AddDkpAdminAsync(string pUsername, string pUserPool)
         {
             AmazonCognitoIdentityProviderClient provider =
-                new AmazonCognitoIdentityProviderClient(RegionEndpoint.USEast2);
+                new AmazonCognitoIdentityProviderClient(RegionOf(pUserPool));
             AdminAddUserToGroupRequest vRequest = new AdminAddUserToGroupRequest
             {
                 GroupName = ADMIN_GROUP,
@@ -115,7 +124,7 @@ namespace CognitoAPIs
         private async Task<string> RemoveDkpAdminAsync(string pUsername, string pUserPool)
         {
             AmazonCognitoIdentityProviderClient provider =
-                new AmazonCognitoIdentityProviderClient(RegionEndpoint.USEast2);
+                new AmazonCognitoIdentityProviderClient(RegionOf(pUserPool));
             AdminRemoveUserFromGroupRequest vRequest = new AdminRemoveUserFromGroupRequest
             {
                 GroupName = ADMIN_GROUP,

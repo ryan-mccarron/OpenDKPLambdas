@@ -10,7 +10,7 @@ using OpenDKPShared.DBModels;
 using OpenDKPShared.Helpers;
 
 // Assembly attribute to enable the Lambda function's JSON input to be converted into a .NET class.
-[assembly: LambdaSerializer(typeof(Amazon.Lambda.Serialization.Json.JsonSerializer))]
+[assembly: LambdaSerializer(typeof(Amazon.Lambda.Serialization.SystemTextJson.DefaultLambdaJsonSerializer))]
 
 namespace GetSummary
 {
@@ -76,22 +76,23 @@ namespace GetSummary
             SummaryModel vModel = new SummaryModel();
             try
             {
+                // Split query: three collection includes in one SQL statement would multiply rows
                 var vResult = pDatabase.Characters
-                    .Where(x => x.ClientId.Equals(pClientId) && x.Active == 1)
+                    .Where(x => x.ClientId == pClientId && x.Active == 1)
                     .Include("TicksXCharacters.IdTickNavigation.Raid")
                     .Include("Adjustments")
-                    .Include("ItemsXCharacters").ToList();
+                    .Include("ItemsXCharacters")
+                    .AsSplitQuery()
+                    .ToList();
 
-                var vResults = new List<object>();
+                // "Raid on or after midnight N days ago" is the same as comparing Timestamp.Date, and translates to SQL
+                DateTime v30Start = DateTime.Now.AddDays(-30).Date;
+                DateTime v60Start = DateTime.Now.AddDays(-60).Date;
+                DateTime v90Start = DateTime.Now.AddDays(-90).Date;
 
-                totalTicks30 = (double)pDatabase.Ticks.Include("Raid")
-                    .Count(x => x.ClientId.Equals(pClientId) && DateTime.Compare(x.Raid.Timestamp.Date, DateTime.Now.AddDays(-30).Date) >= 0);
-
-                totalTicks60 = (double)pDatabase.Ticks.Include("Raid")
-                    .Count(x => x.ClientId.Equals(pClientId) && DateTime.Compare(x.Raid.Timestamp.Date, DateTime.Now.AddDays(-60).Date) >= 0);
-
-                totalTicks90 = (double)pDatabase.Ticks.Include("Raid")
-                    .Count(x => x.ClientId.Equals(pClientId) && DateTime.Compare(x.Raid.Timestamp.Date, DateTime.Now.AddDays(-90).Date) >= 0);
+                totalTicks30 = pDatabase.Ticks.Count(x => x.ClientId == pClientId && x.Raid.Timestamp >= v30Start);
+                totalTicks60 = pDatabase.Ticks.Count(x => x.ClientId == pClientId && x.Raid.Timestamp >= v60Start);
+                totalTicks90 = pDatabase.Ticks.Count(x => x.ClientId == pClientId && x.Raid.Timestamp >= v90Start);
 
                 foreach (Characters vCharacter in vResult)
                 {
@@ -136,33 +137,39 @@ namespace GetSummary
                 .Where(x => x.ClientId.Equals(pClientId) && DateTime.Compare(x.IdTickNavigation.Raid.Timestamp.Date, v30Day) >= 0)
                 .Count();
             pPlayerSummaryModel.TotalTicks_30 = totalTicks30;
-            pPlayerSummaryModel.Calculated_30 = pPlayerSummaryModel.AttendedTicks_30 / pPlayerSummaryModel.TotalTicks_30;
+            pPlayerSummaryModel.Calculated_30 = Ratio(pPlayerSummaryModel.AttendedTicks_30, pPlayerSummaryModel.TotalTicks_30);
 
             pPlayerSummaryModel.AttendedTicks_60 = (double)pCharacter.TicksXCharacters
                 .Where(x => x.ClientId.Equals(pClientId) && DateTime.Compare(x.IdTickNavigation.Raid.Timestamp.Date, DateTime.Now.AddDays(-60).Date) >= 0)
                 .Count();
 
             pPlayerSummaryModel.TotalTicks_60 = totalTicks60;
-            pPlayerSummaryModel.Calculated_60 = pPlayerSummaryModel.AttendedTicks_60 / pPlayerSummaryModel.TotalTicks_60;
+            pPlayerSummaryModel.Calculated_60 = Ratio(pPlayerSummaryModel.AttendedTicks_60, pPlayerSummaryModel.TotalTicks_60);
 
             pPlayerSummaryModel.AttendedTicks_90 = (double)pCharacter.TicksXCharacters
                 .Where(x => x.ClientId.Equals(pClientId) && DateTime.Compare(x.IdTickNavigation.Raid.Timestamp.Date, DateTime.Now.AddDays(-90).Date) >= 0)
                 .Count();
             pPlayerSummaryModel.TotalTicks_90 = totalTicks90;
-            pPlayerSummaryModel.Calculated_90 = pPlayerSummaryModel.AttendedTicks_90 / pPlayerSummaryModel.TotalTicks_90;
+            pPlayerSummaryModel.Calculated_90 = Ratio(pPlayerSummaryModel.AttendedTicks_90, pPlayerSummaryModel.TotalTicks_90);
 
             pPlayerSummaryModel.AttendedTicks_Life = (double)pCharacter.TicksXCharacters
                 .Where(x => x.ClientId.Equals(pClientId) && DateTime.Compare(x.IdTickNavigation.Raid.Timestamp.Date, vCalculatedDate.Date) >= 0)
                 .Count();
 
-            pPlayerSummaryModel.TotalTicks_Life = (double)pDatabase.Ticks.Include("Raid")
-                .Count(x => x.ClientId.Equals(pClientId) && DateTime.Compare(x.Raid.Timestamp.Date, vCalculatedDate.Date) >= 0);
-            if (pPlayerSummaryModel.TotalTicks_Life > 0)
-                pPlayerSummaryModel.Calculated_Life = pPlayerSummaryModel.AttendedTicks_Life / pPlayerSummaryModel.TotalTicks_Life;
-            else
-                pPlayerSummaryModel.Calculated_Life = 0.0;
+            DateTime vLifeStart = vCalculatedDate.Date;
+            pPlayerSummaryModel.TotalTicks_Life = pDatabase.Ticks
+                .Count(x => x.ClientId == pClientId && x.Raid.Timestamp >= vLifeStart);
+            pPlayerSummaryModel.Calculated_Life = Ratio(pPlayerSummaryModel.AttendedTicks_Life, pPlayerSummaryModel.TotalTicks_Life);
 
             return pPlayerSummaryModel;
+        }
+
+        /// <summary>
+        /// Attendance ratio; 0 when there were no ticks in the window (previously NaN, which is not valid JSON)
+        /// </summary>
+        private static double Ratio(double pAttended, double pTotal)
+        {
+            return pTotal > 0 ? pAttended / pTotal : 0.0;
         }
 
         private double GetCharacterDkp(Characters pCharacter, string pClientId)

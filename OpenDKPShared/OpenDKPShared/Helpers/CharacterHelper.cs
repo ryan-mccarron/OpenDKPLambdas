@@ -14,8 +14,10 @@ namespace OpenDKPShared.Helpers
         /// <returns></returns>
         public static Characters CreateCharacterIfNeeded(opendkpContext pDBContext,string pClientId, string pCharacterName)
         {
+            // MySQL's default collation is case-insensitive, so == matches names regardless of case.
+            // Scoped to the client: names are only unique within a guild.
             Characters vCharacterModel = pDBContext.Characters
-                .FirstOrDefault(x => x.Name.Equals(pCharacterName, StringComparison.InvariantCultureIgnoreCase));
+                .FirstOrDefault(x => x.ClientId == pClientId && x.Name == pCharacterName);
             //If the character doesn't exist, we need to create a blank one first
             if (vCharacterModel == null)
             {
@@ -46,7 +48,7 @@ namespace OpenDKPShared.Helpers
         public static Characters GetCharacterByName(opendkpContext pDBContext, string pClientId, string pCharacterName)
         {
             Characters vCharacterModel = pDBContext.Characters
-                .FirstOrDefault(x => x.ClientId.Equals(pClientId) && x.Name.Equals(pCharacterName, StringComparison.InvariantCultureIgnoreCase));
+                .FirstOrDefault(x => x.ClientId == pClientId && x.Name == pCharacterName);
             return vCharacterModel;
         }
     }

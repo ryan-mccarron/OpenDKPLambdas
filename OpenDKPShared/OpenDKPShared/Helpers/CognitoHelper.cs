@@ -1,105 +1,135 @@
 ﻿using Amazon.Lambda.APIGatewayEvents;
-using Newtonsoft.Json.Linq;
+using Microsoft.IdentityModel.JsonWebTokens;
+using Microsoft.IdentityModel.Protocols;
+using Microsoft.IdentityModel.Protocols.OpenIdConnect;
+using Microsoft.IdentityModel.Tokens;
 using OpenDKPShared.ClientModels;
 using OpenDKPShared.DBModels;
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
-using System.IdentityModel.Tokens.Jwt;
 using System.Linq;
+using System.Threading;
 
 namespace OpenDKPShared.Helpers
 {
     public static class CognitoHelper
     {
+        public const string ADMIN_GROUP = "DKP_ADMIN";
+
         /// <summary>
-        /// Quickly check to see if the CognitoUser is in the appropriate Group 
+        /// Resolves the signing keys for a Cognito issuer. Production reads the user pool's published
+        /// OpenID configuration (cached per Lambda container); tests replace this with local keys.
         /// </summary>
-        /// <param name="pRequest"></param>
-        /// <returns></returns>
-        public static bool IsDkpAdmin(APIGatewayProxyRequest pRequest)
+        internal static Func<string, IEnumerable<SecurityKey>> SigningKeyResolver = FetchSigningKeys;
+
+        private static readonly ConcurrentDictionary<string, ConfigurationManager<OpenIdConnectConfiguration>> fConfigurationManagers =
+            new ConcurrentDictionary<string, ConfigurationManager<OpenIdConnectConfiguration>>();
+
+        /// <summary>
+        /// True when the request carries a valid Cognito ID token for this client whose user is in the DKP_ADMIN group
+        /// </summary>
+        public static bool IsDkpAdmin(opendkpContext pDatabase, APIGatewayProxyRequest pRequest)
         {
-            try
-            {
-                if ( pRequest.Headers != null )
-                {
-                    return IsDkpAdmin(GetCognitoUser(pRequest.Headers["cognitoinfo"]));
-                }
-            }
-            catch
-            {
-                Console.WriteLine("Exception caught in IsDkpAdmin APIGatewayProxyRequest");
-            }
-            return false;
+            return IsDkpAdmin(GetCognitoUser(pDatabase, pRequest));
         }
+
         /// <summary>
         /// Quickly check to see if the CognitoUser is in the appropriate Group
         /// </summary>
-        /// <param name="pCognitoUser"></param>
-        /// <returns></returns>
         public static bool IsDkpAdmin(CognitoUser pCognitoUser)
         {
-            try
-            {
-                if ( pCognitoUser != null )
-                {
-                    if ( pCognitoUser.Groups.Contains("DKP_ADMIN"))
-                    {
-                        return true;
-                    }
-                }
-            }
-            catch
-            {
-                Console.WriteLine("Exception caught in IsDkpAdmin CognitoUser");
-            }
-            return false;
+            return pCognitoUser?.Groups != null && pCognitoUser.Groups.Contains(ADMIN_GROUP);
         }
+
         /// <summary>
-        /// This function is not yet complete, but it is designed to validate the CognitoUser submitting a request
-        /// Technically we're trusting what the user sends to us, in the future we need to validate this against the Cognito
-        /// AWS SDK
-        /// TODO: https://aws.amazon.com/premiumsupport/knowledge-center/decode-verify-cognito-json-token/
+        /// Reads the Cognito ID token from the CognitoInfo header and validates it (signature, issuer,
+        /// audience, expiry) against the user pool of the client named in the ClientId header.
+        /// Returns null when the token is missing or invalid.
         /// </summary>
-        /// <param name="pJwtToken"></param>
-        /// <returns></returns>
-        public static CognitoUser GetCognitoUser(string pJwtToken)
+        public static CognitoUser GetCognitoUser(opendkpContext pDatabase, APIGatewayProxyRequest pRequest)
         {
-            CognitoUser vReturnValue = null;
             try
             {
-                var vJwtHandler = new JwtSecurityTokenHandler();
-                if (vJwtHandler.CanReadToken(pJwtToken))
-                {
-                    var vToken = vJwtHandler.ReadJwtToken(pJwtToken);
-                    var vUsername = vToken.Payload["cognito:username"];
-                    var vNickname = vToken.Payload["nickname"];
-                    var vEmail = vToken.Payload["email"];
-                    var expDate = vToken.ValidTo;
-                    if (DateTime.UtcNow.AddMinutes(1) > expDate)
-                    {
-                        //return null; TODO; Renable this later when I figure out the timezone stuff taking place
-                    }
-                    CognitoUser vUser = new CognitoUser
-                    {
-                        Username = vUsername as string,
-                        Email = vEmail as string,
-                        Nickname = vNickname as string,
-                        Groups = new List<string>()
-                    };
-                    if (vToken.Payload.ContainsKey("cognito:groups"))
-                    {
-                        JArray vGroups = vToken.Payload["cognito:groups"] as JArray;
-                        vUser.Groups = vGroups.ToObject<List<string>>();
-                    }
-                    vReturnValue = vUser;
-                }
+                if (pRequest?.Headers == null) return null;
+                if (!pRequest.Headers.TryGetValue("cognitoinfo", out string vToken) || string.IsNullOrWhiteSpace(vToken)) return null;
+                if (!pRequest.Headers.TryGetValue("clientid", out string vClientId) || string.IsNullOrWhiteSpace(vClientId)) return null;
+
+                Clients vClient = pDatabase.Clients.FirstOrDefault(x => x.ClientId == vClientId);
+                if (vClient == null) return null;
+
+                return ValidateIdToken(vToken, vClient.UserPool, vClient.WebClientId);
             }
             catch (Exception vException)
             {
-                vReturnValue = null;
-                Console.WriteLine(vException.Message);
+                Console.WriteLine("GetCognitoUser failed: " + vException.Message);
+                return null;
             }
-            return vReturnValue;
+        }
+
+        /// <summary>
+        /// The token issuer for a user pool, e.g. https://cognito-idp.us-east-2.amazonaws.com/us-east-2_AbC123
+        /// </summary>
+        public static string GetIssuer(string pUserPoolId)
+        {
+            string vRegion = pUserPoolId.Split('_')[0];
+            return $"https://cognito-idp.{vRegion}.amazonaws.com/{pUserPoolId}";
+        }
+
+        /// <summary>
+        /// Validates a Cognito ID token and maps it to a CognitoUser, or returns null if it is not valid
+        /// </summary>
+        /// <param name="pToken">The raw JWT</param>
+        /// <param name="pUserPoolId">The client's Cognito user pool id</param>
+        /// <param name="pAudience">The client's Cognito app client id (ID tokens carry it as aud)</param>
+        internal static CognitoUser ValidateIdToken(string pToken, string pUserPoolId, string pAudience)
+        {
+            try
+            {
+                string vIssuer = GetIssuer(pUserPoolId);
+                var vParameters = new TokenValidationParameters
+                {
+                    ValidIssuer = vIssuer,
+                    ValidAudience = pAudience,
+                    IssuerSigningKeys = SigningKeyResolver(vIssuer),
+                    ValidateIssuer = true,
+                    ValidateAudience = true,
+                    ValidateLifetime = true,
+                    ValidateIssuerSigningKey = true,
+                    RequireExpirationTime = true,
+                    RequireSignedTokens = true,
+                    ClockSkew = TimeSpan.FromMinutes(2)
+                };
+
+                TokenValidationResult vResult = new JsonWebTokenHandler()
+                    .ValidateTokenAsync(pToken, vParameters).GetAwaiter().GetResult();
+                if (!vResult.IsValid)
+                {
+                    Console.WriteLine("Cognito token rejected: " + vResult.Exception?.Message);
+                    return null;
+                }
+
+                var vJwt = (JsonWebToken)vResult.SecurityToken;
+                if (ClaimValue(vJwt, "token_use") != "id")
+                {
+                    Console.WriteLine("Cognito token rejected: not an ID token");
+                    return null;
+                }
+
+                return new CognitoUser
+                {
+                    Username = ClaimValue(vJwt, "cognito:username"),
+                    Email = ClaimValue(vJwt, "email"),
+                    Nickname = ClaimValue(vJwt, "nickname"),
+                    // A JSON array claim is surfaced as one claim per element
+                    Groups = vJwt.Claims.Where(c => c.Type == "cognito:groups").Select(c => c.Value).ToList()
+                };
+            }
+            catch (Exception vException)
+            {
+                Console.WriteLine("Cognito token validation failed: " + vException.Message);
+                return null;
+            }
         }
 
         /// <summary>
@@ -107,13 +137,11 @@ namespace OpenDKPShared.Helpers
         /// If the Roles don't match, we don't allow the request to come through
         /// </summary>
         /// <param name="vDatabase">dbcontext</param>
-        /// <param name="pArnString">The string passed in by the API Gateway stating who the user is</param>
-        /// <param name="pClientId">The client id the user is requesting to update for</param>
+        /// <param name="pRequest">The request; its IAM identity says who the user is and its header names the client</param>
         /// <returns></returns>
         public static bool IsAuthorizedAdmin(opendkpContext vDatabase, APIGatewayProxyRequest pRequest)
         {
             //The Context Contains the Identity & Request contains the header with the client id
-            //string pArnString, string pClientId
             try
             {
                 string[] vArnItems = pRequest.RequestContext.Identity.UserArn.Split('/');
@@ -124,8 +152,8 @@ namespace OpenDKPShared.Helpers
 
                 if (!string.IsNullOrWhiteSpace(vAssumedRole))
                 {
-                    var vClientModel = vDatabase.Clients.FirstOrDefault(x => x.ClientId.Equals(vClientId, StringComparison.InvariantCultureIgnoreCase));
-                    if (vClientModel != null)
+                    var vClientModel = vDatabase.Clients.FirstOrDefault(x => x.ClientId == vClientId);
+                    if (vClientModel != null && vClientModel.AssumedRole != null)
                     {
                         if (vClientModel.AssumedRole.Equals(vAssumedRole, StringComparison.InvariantCultureIgnoreCase))
                         {
@@ -140,6 +168,21 @@ namespace OpenDKPShared.Helpers
             }
 
             return false;
+        }
+
+        private static string ClaimValue(JsonWebToken pJwt, string pType)
+        {
+            return pJwt.Claims.FirstOrDefault(c => c.Type == pType)?.Value;
+        }
+
+        private static IEnumerable<SecurityKey> FetchSigningKeys(string pIssuer)
+        {
+            var vManager = fConfigurationManagers.GetOrAdd(pIssuer, vIssuer =>
+                new ConfigurationManager<OpenIdConnectConfiguration>(
+                    vIssuer + "/.well-known/openid-configuration",
+                    new OpenIdConnectConfigurationRetriever(),
+                    new HttpDocumentRetriever { RequireHttps = true }));
+            return vManager.GetConfigurationAsync(CancellationToken.None).GetAwaiter().GetResult().SigningKeys;
         }
     }
 }

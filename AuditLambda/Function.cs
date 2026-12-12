@@ -10,7 +10,7 @@ using OpenDKPShared.DBModels;
 using OpenDKPShared.Helpers;
 
 // Assembly attribute to enable the Lambda function's JSON input to be converted into a .NET class.
-[assembly: LambdaSerializer(typeof(Amazon.Lambda.Serialization.Json.JsonSerializer))]
+[assembly: LambdaSerializer(typeof(Amazon.Lambda.Serialization.SystemTextJson.DefaultLambdaJsonSerializer))]
 
 namespace AuditLambda
 {
@@ -40,7 +40,7 @@ namespace AuditLambda
                 using (opendkpContext vDatabase = new opendkpContext())
                 {
                     //Authorized Users only for Audit information
-                    if (!CognitoHelper.IsDkpAdmin(pRequest) ||
+                    if (!CognitoHelper.IsDkpAdmin(vDatabase, pRequest) ||
                         !CognitoHelper.IsAuthorizedAdmin(vDatabase, pRequest))
                         return HttpHelper.HandleError("You do not have permission to perform this action", 401);
 

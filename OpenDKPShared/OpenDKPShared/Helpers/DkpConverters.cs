@@ -20,8 +20,9 @@ namespace OpenDKPShared.Helpers
             int vCharacterId = -1;
             try
             {
+                string vName = pCharacterName.Trim();
                 Characters vModel = pDatabase.Characters
-                    .FirstOrDefault(x => x.ClientId.Equals(pClientId) && x.Name.Equals(pCharacterName.Trim(), StringComparison.InvariantCultureIgnoreCase));
+                    .FirstOrDefault(x => x.ClientId == pClientId && x.Name == vName);
                 vCharacterId = vModel.IdCharacter;
             }
             catch 

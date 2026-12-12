@@ -9,7 +9,7 @@ using OpenDKPShared.DBModels;
 using OpenDKPShared.Helpers;
 
 // Assembly attribute to enable the Lambda function's JSON input to be converted into a .NET class.
-[assembly: LambdaSerializer(typeof(Amazon.Lambda.Serialization.Json.JsonSerializer))]
+[assembly: LambdaSerializer(typeof(Amazon.Lambda.Serialization.SystemTextJson.DefaultLambdaJsonSerializer))]
 
 namespace AdminSettingsLambda
 {
@@ -35,8 +35,7 @@ namespace AdminSettingsLambda
                     if ( pRequest.HttpMethod == "GET")
                     {
                         string vSettingName = pRequest.PathParameters["setting"];
-                        var vResult = vDatabase.AdminSettings.Where(x => x.ClientId.Equals(vClientId) && x.SettingName.Equals(vSettingName, 
-                                                                    StringComparison.InvariantCultureIgnoreCase)).FirstOrDefault();
+                        var vResult = vDatabase.AdminSettings.Where(x => x.ClientId == vClientId && x.SettingName == vSettingName).FirstOrDefault();
                         if ( vResult == null )
                         {
                             vResult = new AdminSettings();
@@ -47,7 +46,7 @@ namespace AdminSettingsLambda
                     if ( pRequest.HttpMethod == "POST")
                     {
                         //Authorize User for POST requests only
-                        if (!CognitoHelper.IsDkpAdmin(pRequest) || 
+                        if (!CognitoHelper.IsDkpAdmin(vDatabase, pRequest) || 
                             !CognitoHelper.IsAuthorizedAdmin(vDatabase, pRequest))
                             return HttpHelper.HandleError("You do not have permission to perform this action", 401);
 
@@ -75,9 +74,9 @@ namespace AdminSettingsLambda
                             return HttpHelper.HandleResponse("Success", 200);
                         } else {
                             AdminSettings vInputModel = JsonConvert.DeserializeObject<AdminSettings>(pRequest.Body);
+                            string vInputSettingName = vInputModel.SettingName;
                             AdminSettings vAdminModel = vDatabase.AdminSettings
-                                .FirstOrDefault(x => x.ClientId.Equals(vClientId) && x.SettingName.Equals(vInputModel.SettingName,
-                                                                          StringComparison.InvariantCultureIgnoreCase));
+                                .FirstOrDefault(x => x.ClientId == vClientId && x.SettingName == vInputSettingName);
 
                             if (vAdminModel == null)
                             {
@@ -90,7 +89,15 @@ namespace AdminSettingsLambda
                             vAdminModel.UpdatedTimestamp = vInputModel.UpdatedTimestamp;
                             vAdminModel.ClientId = vClientId;
                             vDatabase.SaveChanges();
-                            return HttpHelper.HandleResponse(JsonConvert.SerializeObject(vAdminModel), 200);
+                            //Serialize the setting's own fields: EF has attached the Client navigation, which loops back
+                            return HttpHelper.HandleResponse(JsonConvert.SerializeObject(new
+                            {
+                                vAdminModel.ClientId,
+                                vAdminModel.SettingName,
+                                vAdminModel.SettingValue,
+                                vAdminModel.UpdatedBy,
+                                vAdminModel.UpdatedTimestamp
+                            }), 200);
                         }
                     }
                 }

@@ -1,3 +1,5 @@
-﻿Scaffold-DbContext "server=#inject_host#;port=3306;user=#inject_user#;password=#inject_password#;database=opendkp" Pomelo.EntityFrameworkCore.MySql -OutputDir DBModels -f
-dotnet ef dbcontext scaffold 
-;Convert Zero Datetime=True
+﻿Scaffolding the EF Core model from an existing database (run from api/OpenDKPShared/OpenDKPShared):
+
+dotnet ef dbcontext scaffold "server=<host>;port=3306;user=<user>;password=<password>;database=opendkp" MySql.EntityFrameworkCore --output-dir DBModels --force
+
+The checked-in model has hand edits (partials, per-guild unique indexes), so diff carefully before replacing it.

@@ -10,7 +10,7 @@ using OpenDKPShared.DBModels;
 using OpenDKPShared.Helpers;
 
 // Assembly attribute to enable the Lambda function's JSON input to be converted into a .NET class.
-[assembly: LambdaSerializer(typeof(Amazon.Lambda.Serialization.Json.JsonSerializer))]
+[assembly: LambdaSerializer(typeof(Amazon.Lambda.Serialization.SystemTextJson.DefaultLambdaJsonSerializer))]
 
 namespace InsertOrUpdateRaid
 {
@@ -29,10 +29,10 @@ namespace InsertOrUpdateRaid
 
             using (opendkpContext vDatabase = new opendkpContext())
             {
-                if (!CognitoHelper.IsDkpAdmin(pRequest) ||
+                if (!CognitoHelper.IsDkpAdmin(vDatabase, pRequest) ||
                 !CognitoHelper.IsAuthorizedAdmin(vDatabase, pRequest))
                     return HttpHelper.HandleError("You do not have permission to perform this action", 401);
-                var vCognitoUser = CognitoHelper.GetCognitoUser(pRequest.Headers["cognitoinfo"]);
+                var vCognitoUser = CognitoHelper.GetCognitoUser(vDatabase, pRequest);
 
                 if (pRequest.HttpMethod.Equals("PUT", StringComparison.InvariantCultureIgnoreCase))
                 {

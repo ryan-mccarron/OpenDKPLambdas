@@ -9,7 +9,7 @@ using Newtonsoft.Json;
 using Microsoft.EntityFrameworkCore;
 
 // Assembly attribute to enable the Lambda function's JSON input to be converted into a .NET class.
-[assembly: LambdaSerializer(typeof(Amazon.Lambda.Serialization.Json.JsonSerializer))]
+[assembly: LambdaSerializer(typeof(Amazon.Lambda.Serialization.SystemTextJson.DefaultLambdaJsonSerializer))]
 
 namespace UserRequestsLambda
 {
@@ -37,18 +37,28 @@ namespace UserRequestsLambda
                     if ( pRequest.Headers != null && !pRequest.Headers.ContainsKey("cognitoinfo"))
                         return HttpHelper.HandleError("You do not have permission to perform this action", 401);
 
-                    CognitoUser vCognitoUser = CognitoHelper.GetCognitoUser(pRequest.Headers["cognitoinfo"]);
+                    //Every operation needs a validated Cognito user (signature, issuer, audience and expiry checked)
+                    CognitoUser vCognitoUser = CognitoHelper.GetCognitoUser(vDatabase, pRequest);
+                    if (vCognitoUser == null)
+                        return HttpHelper.HandleError("You do not have permission to perform this action", 401);
+
                     if (pRequest.HttpMethod.Equals("GET", StringComparison.InvariantCultureIgnoreCase))
                     {
                         //If the GET request has PathParameter of the account, fetch all requests for given account
-                        //Otherwise return all requests
+                        //Otherwise return all requests (admins only)
                         if (pRequest != null && pRequest.PathParameters != null && pRequest.PathParameters.Count > 0)
                         {
                             string vAccountName = pRequest.PathParameters["account"];
+                            //Users may only read their own requests; admins may read anyone's
+                            if (!CognitoHelper.IsDkpAdmin(vCognitoUser) &&
+                                !string.Equals(vAccountName, vCognitoUser.Username, StringComparison.InvariantCultureIgnoreCase))
+                                return HttpHelper.HandleError("You do not have permission to perform this action", 401);
                             vResponse = GetAccountRequests(vDatabase, vAccountName, vClientId);
                         }
                         else
                         {
+                            if (!CognitoHelper.IsDkpAdmin(vCognitoUser))
+                                return HttpHelper.HandleError("You do not have permission to perform this action", 401);
                             vResponse = GetAllRequests(vDatabase, vClientId);
                         }
                     }
@@ -73,10 +83,10 @@ namespace UserRequestsLambda
                     //This would be for approving or denying requests
                     if (pRequest.HttpMethod.Equals("POST", StringComparison.InvariantCultureIgnoreCase))
                     {
-                        if (!CognitoHelper.IsDkpAdmin(pRequest) ||
+                        if (!CognitoHelper.IsDkpAdmin(vDatabase, pRequest) ||
                             !CognitoHelper.IsAuthorizedAdmin(vDatabase, pRequest))
                             return HttpHelper.HandleError("You do not have permission to perform this action", 401);
-                        vCognitoUser = CognitoHelper.GetCognitoUser(pRequest.Headers["cognitoinfo"]);
+                        vCognitoUser = CognitoHelper.GetCognitoUser(vDatabase, pRequest);
 
                         UserRequests vUserRequest = JsonConvert.DeserializeObject<UserRequests>(pRequest.Body);
                         if (vUserRequest.RequestType == UserRequests.TYPE_CHARACTER_ASSIGN)
@@ -114,7 +124,7 @@ namespace UserRequestsLambda
         {
             var vResponse = HttpHelper.HandleError("[UserRequestsLambda] Issue with DB or Query", 500);
             var vResults = pDatabase.UserRequests.
-                Where(x => x.ClientId.Equals(pClientId) && x.Requestor.ToLower().Equals(pAccount.ToLower(), StringComparison.InvariantCultureIgnoreCase))
+                Where(x => x.ClientId == pClientId && x.Requestor == pAccount)
                 .ToList();
             foreach (UserRequests vRequest in vResults)
             {

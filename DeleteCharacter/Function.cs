@@ -6,7 +6,7 @@ using OpenDKPShared.Helpers;
 using OpenDKPShared.DBModels;
 
 // Assembly attribute to enable the Lambda function's JSON input to be converted into a .NET class.
-[assembly: LambdaSerializer(typeof(Amazon.Lambda.Serialization.Json.JsonSerializer))]
+[assembly: LambdaSerializer(typeof(Amazon.Lambda.Serialization.SystemTextJson.DefaultLambdaJsonSerializer))]
 
 namespace DeleteCharacter
 {
@@ -33,15 +33,14 @@ namespace DeleteCharacter
                     using (opendkpContext vDatabase = new opendkpContext())
                     {
                         //Authorized Users only for Deleting Characters
-                        if (!CognitoHelper.IsDkpAdmin(pRequest) ||
+                        if (!CognitoHelper.IsDkpAdmin(vDatabase, pRequest) ||
                         !CognitoHelper.IsAuthorizedAdmin(vDatabase, pRequest))
                             return HttpHelper.HandleError("You do not have permission to perform this action", 401);
-                        var vCognitoUser = CognitoHelper.GetCognitoUser(pRequest.Headers["cognitoinfo"]);
+                        var vCognitoUser = CognitoHelper.GetCognitoUser(vDatabase, pRequest);
 
                         var vResult = vDatabase.
                             Characters.
-                            FirstOrDefault(x => x.ClientId.Equals(vClientId) &&
-                                                x.Name.Equals(vCharacterName, StringComparison.InvariantCultureIgnoreCase));
+                            FirstOrDefault(x => x.ClientId == vClientId && x.Name == vCharacterName);
 
                         if ( vResult != null )
                         {

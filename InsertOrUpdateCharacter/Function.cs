@@ -9,7 +9,7 @@ using OpenDKPShared.ClientModels;
 using Newtonsoft.Json;
 
 // Assembly attribute to enable the Lambda function's JSON input to be converted into a .NET class.
-[assembly: LambdaSerializer(typeof(Amazon.Lambda.Serialization.Json.JsonSerializer))]
+[assembly: LambdaSerializer(typeof(Amazon.Lambda.Serialization.SystemTextJson.DefaultLambdaJsonSerializer))]
 
 namespace InsertOrUpdateCharacter
 {
@@ -28,10 +28,10 @@ namespace InsertOrUpdateCharacter
 
             using (opendkpContext vDatabase = new opendkpContext())
             { 
-                if (!CognitoHelper.IsDkpAdmin(pRequest) ||
+                if (!CognitoHelper.IsDkpAdmin(vDatabase, pRequest) ||
                 !CognitoHelper.IsAuthorizedAdmin(vDatabase, pRequest))
                     return HttpHelper.HandleError("You do not have permission to perform this action", 401);
-                var vCognitoUser = CognitoHelper.GetCognitoUser(pRequest.Headers["cognitoinfo"]);
+                var vCognitoUser = CognitoHelper.GetCognitoUser(vDatabase, pRequest);
 
                 //We need to retrieve the ClientId for multitenancy purposes
                 var vClientId = pRequest.Headers["clientid"];
@@ -91,8 +91,8 @@ namespace InsertOrUpdateCharacter
                 Characters vModel = JsonConvert.DeserializeObject<Characters>(pRequest.Body);
                 if (vModel != null)
                 {
-                    Characters vExists = pDatabase.Characters.FirstOrDefault(x => x.ClientId.Equals(pClientId) && 
-                                            x.Name.Equals(vModel.Name, StringComparison.InvariantCultureIgnoreCase));
+                    string vName = vModel.Name;
+                    Characters vExists = pDatabase.Characters.FirstOrDefault(x => x.ClientId == pClientId && x.Name == vName);
                     if (vExists != null && vExists.IdCharacter >= 0)
                     {
                         vResponse = HttpHelper.HandleError("Character found in database, can't duplicate. Character Name must be unique", 500);

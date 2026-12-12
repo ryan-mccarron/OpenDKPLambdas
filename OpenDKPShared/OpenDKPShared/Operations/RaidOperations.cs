@@ -22,19 +22,29 @@ namespace OpenDKPShared.Operations
         /// <returns></returns>
         public static IEnumerable GetCharacterRaids(string pClientId, string pCharacterName, int pLookback = 0)
         {
-            Dictionary<int, RaidModel> vRaids = new Dictionary<int, RaidModel>();
             using (opendkpContext vDatabase = new opendkpContext())
             {
-                var vCharacter = vDatabase.Characters.First(x => x.ClientId.Equals(pClientId) && x.Name.Equals(pCharacterName, StringComparison.InvariantCultureIgnoreCase));
+                return GetCharacterRaids(vDatabase, pClientId, pCharacterName, pLookback);
+            }
+        }
+
+        /// <summary>
+        /// Gets all of a characters raids using a lookback period, using the database context passed in
+        /// </summary>
+        public static List<RaidModel> GetCharacterRaids(opendkpContext vDatabase, string pClientId, string pCharacterName, int pLookback = 0)
+        {
+            Dictionary<int, RaidModel> vRaids = new Dictionary<int, RaidModel>();
+            {
+                var vCharacter = vDatabase.Characters.First(x => x.ClientId == pClientId && x.Name == pCharacterName);
                 List<TicksXCharacters> vResult = null;
                 if ( pLookback > 0 )
                 {
+                    DateTime vStart = DateTime.Now.AddDays(pLookback * -1).Date;
                     vResult = vDatabase.TicksXCharacters
                                 .Include("IdTickNavigation.Raid.IdPoolNavigation")
-                                .Where(x => x.ClientId.Equals(pClientId) && x.IdCharacter == vCharacter.IdCharacter &&
-                                            DateTime.Compare(x.IdTickNavigation.Raid.Timestamp.Date,
-                                            DateTime.Now.AddDays(pLookback*-1).Date) >= 0)
-                                            .ToList(); 
+                                .Where(x => x.ClientId == pClientId && x.IdCharacter == vCharacter.IdCharacter &&
+                                            x.IdTickNavigation.Raid.Timestamp >= vStart)
+                                            .ToList();
                 }
                 else
                 {
