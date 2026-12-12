@@ -6,7 +6,7 @@
   Re-runnable. Each run:
     1. prepares the database (schema if missing, a DKP pool) with api/DbSetup
     2. stores the connection string as an SSM SecureString (never on a command line or in the stack)
-    3. packages the 25 Lambdas into api/.dist (arm64, .NET 10)
+    3. packages the 25 Lambdas into .dist (arm64, .NET 10)
     4. deploys infra/template.yaml with SAM
     5. registers the guild in the clients table (and loads sample data with -SampleData)
     6. builds the Angular client, writes its config.json from the stack outputs, uploads it and
@@ -39,7 +39,7 @@ param(
     [switch]$EnableBatchOps,
     # Load sample characters/raids/items into the guild (only when it has no characters yet)
     [switch]$SampleData,
-    # Reuse the Lambda packages already in api/.dist
+    # Reuse the Lambda packages already in .dist
     [switch]$SkipPackage,
     # Deploy the backend only
     [switch]$SkipSite,

@@ -4,7 +4,7 @@ Description: >
   OpenDKP for one guild: Cognito user pool, one HTTP API in front of the .NET 10 Lambdas,
   and the Angular client on S3 + CloudFront. The MySQL-compatible database (TiDB Cloud Starter
   or MySQL 8.4) lives outside the stack; its connection string is an SSM SecureString.
-  Deploy with infra/deploy.ps1, which packages the Lambdas into api/.dist first.
+  Deploy with infra/deploy.ps1, which packages the Lambdas into .dist (next to infra/) first.
 
 Parameters:
   DbConnectionParameter:
@@ -209,7 +209,7 @@ Resources:
     Type: AWS::Serverless::Function
     Properties:
       FunctionName: !Sub '${AWS::StackName}-AdminSettings'
-      CodeUri: ../api/.dist/AdminSettings.zip
+      CodeUri: ../.dist/AdminSettings.zip
       Handler: AdminSettings::AdminSettingsLambda.Function::FunctionHandler
       Role: !GetAtt FunctionRole.Arn
       Events:
@@ -221,7 +221,7 @@ Resources:
     Type: AWS::Serverless::Function
     Properties:
       FunctionName: !Sub '${AWS::StackName}-AuditLambda'
-      CodeUri: ../api/.dist/AuditLambda.zip
+      CodeUri: ../.dist/AuditLambda.zip
       Handler: AuditLambda::AuditLambda.Function::FunctionHandler
       Role: !GetAtt FunctionRole.Arn
       Events:
@@ -232,7 +232,7 @@ Resources:
     Type: AWS::Serverless::Function
     Properties:
       FunctionName: !Sub '${AWS::StackName}-BatchOps'
-      CodeUri: ../api/.dist/BatchOps.zip
+      CodeUri: ../.dist/BatchOps.zip
       Handler: BatchOps::BatchOps.Function::FunctionHandler
       Role: !GetAtt FunctionRole.Arn
       Timeout: 300
@@ -249,7 +249,7 @@ Resources:
     Type: AWS::Serverless::Function
     Properties:
       FunctionName: !Sub '${AWS::StackName}-CognitoAPIs'
-      CodeUri: ../api/.dist/CognitoAPIs.zip
+      CodeUri: ../.dist/CognitoAPIs.zip
       Handler: CognitoAPIs::CognitoAPIs.Function::FunctionHandler
       Role: !GetAtt FunctionRole.Arn
       Events:
@@ -260,7 +260,7 @@ Resources:
     Type: AWS::Serverless::Function
     Properties:
       FunctionName: !Sub '${AWS::StackName}-DeleteAdjustment'
-      CodeUri: ../api/.dist/DeleteAdjustment.zip
+      CodeUri: ../.dist/DeleteAdjustment.zip
       Handler: DeleteAdjustment::DeleteAdjustment.Function::FunctionHandler
       Role: !GetAtt FunctionRole.Arn
       Events:
@@ -270,7 +270,7 @@ Resources:
     Type: AWS::Serverless::Function
     Properties:
       FunctionName: !Sub '${AWS::StackName}-DeleteCharacter'
-      CodeUri: ../api/.dist/DeleteCharacter.zip
+      CodeUri: ../.dist/DeleteCharacter.zip
       Handler: DeleteCharacter::DeleteCharacter.Function::FunctionHandler
       Role: !GetAtt FunctionRole.Arn
       Events:
@@ -280,7 +280,7 @@ Resources:
     Type: AWS::Serverless::Function
     Properties:
       FunctionName: !Sub '${AWS::StackName}-DeleteRaid'
-      CodeUri: ../api/.dist/DeleteRaid.zip
+      CodeUri: ../.dist/DeleteRaid.zip
       Handler: DeleteRaid::DeleteRaid.Function::FunctionHandler
       Role: !GetAtt FunctionRole.Arn
       Events:
@@ -290,7 +290,7 @@ Resources:
     Type: AWS::Serverless::Function
     Properties:
       FunctionName: !Sub '${AWS::StackName}-GetAdjustmentsByCharacter'
-      CodeUri: ../api/.dist/GetAdjustmentsByCharacter.zip
+      CodeUri: ../.dist/GetAdjustmentsByCharacter.zip
       Handler: GetAdjustmentsByCharacter::GetAdjustmentsByCharacter.Function::FunctionHandler
       Role: !GetAtt FunctionRole.Arn
       Events:
@@ -300,7 +300,7 @@ Resources:
     Type: AWS::Serverless::Function
     Properties:
       FunctionName: !Sub '${AWS::StackName}-GetAdjustmentsById'
-      CodeUri: ../api/.dist/GetAdjustmentsById.zip
+      CodeUri: ../.dist/GetAdjustmentsById.zip
       Handler: GetAdjustmentsById::GetAdjustmentsById.Function::FunctionHandler
       Role: !GetAtt FunctionRole.Arn
       Events:
@@ -310,7 +310,7 @@ Resources:
     Type: AWS::Serverless::Function
     Properties:
       FunctionName: !Sub '${AWS::StackName}-GetAllAdjustments'
-      CodeUri: ../api/.dist/GetAllAdjustments.zip
+      CodeUri: ../.dist/GetAllAdjustments.zip
       Handler: GetAllAdjustments::GetAllAdjustments.Function::FunctionHandler
       Role: !GetAtt FunctionRole.Arn
       Events:
@@ -320,7 +320,7 @@ Resources:
     Type: AWS::Serverless::Function
     Properties:
       FunctionName: !Sub '${AWS::StackName}-GetAllCharacters'
-      CodeUri: ../api/.dist/GetAllCharacters.zip
+      CodeUri: ../.dist/GetAllCharacters.zip
       Handler: GetAllCharacters::GetAllCharacters.Function::FunctionHandler
       Role: !GetAtt FunctionRole.Arn
       Events:
@@ -331,7 +331,7 @@ Resources:
     Type: AWS::Serverless::Function
     Properties:
       FunctionName: !Sub '${AWS::StackName}-GetAllItems'
-      CodeUri: ../api/.dist/GetAllItems.zip
+      CodeUri: ../.dist/GetAllItems.zip
       Handler: GetAllItems::GetAllItems.Function::FunctionHandler
       Role: !GetAtt FunctionRole.Arn
       Events:
@@ -341,7 +341,7 @@ Resources:
     Type: AWS::Serverless::Function
     Properties:
       FunctionName: !Sub '${AWS::StackName}-GetAllPools'
-      CodeUri: ../api/.dist/GetAllPools.zip
+      CodeUri: ../.dist/GetAllPools.zip
       Handler: GetAllPools::GetAllPools.Function::FunctionHandler
       Role: !GetAtt FunctionRole.Arn
       Events:
@@ -351,7 +351,7 @@ Resources:
     Type: AWS::Serverless::Function
     Properties:
       FunctionName: !Sub '${AWS::StackName}-GetAllRaids'
-      CodeUri: ../api/.dist/GetAllRaids.zip
+      CodeUri: ../.dist/GetAllRaids.zip
       Handler: GetAllRaids::GetAllRaids.Function::FunctionHandler
       Role: !GetAtt FunctionRole.Arn
       Events:
@@ -361,7 +361,7 @@ Resources:
     Type: AWS::Serverless::Function
     Properties:
       FunctionName: !Sub '${AWS::StackName}-GetCharacter'
-      CodeUri: ../api/.dist/GetCharacter.zip
+      CodeUri: ../.dist/GetCharacter.zip
       Handler: GetCharacter::GetCharacter.Function::FunctionHandler
       Role: !GetAtt FunctionRole.Arn
       Events:
@@ -371,7 +371,7 @@ Resources:
     Type: AWS::Serverless::Function
     Properties:
       FunctionName: !Sub '${AWS::StackName}-GetClient'
-      CodeUri: ../api/.dist/GetClient.zip
+      CodeUri: ../.dist/GetClient.zip
       Handler: GetClient::GetClient.Function::FunctionHandler
       Role: !GetAtt FunctionRole.Arn
       Events:
@@ -382,7 +382,7 @@ Resources:
     Type: AWS::Serverless::Function
     Properties:
       FunctionName: !Sub '${AWS::StackName}-GetItemsByCharacter'
-      CodeUri: ../api/.dist/GetItemsByCharacter.zip
+      CodeUri: ../.dist/GetItemsByCharacter.zip
       Handler: GetItemsByCharacter::GetItemsByCharacter.Function::FunctionHandler
       Role: !GetAtt FunctionRole.Arn
       Events:
@@ -392,7 +392,7 @@ Resources:
     Type: AWS::Serverless::Function
     Properties:
       FunctionName: !Sub '${AWS::StackName}-GetItemsByName'
-      CodeUri: ../api/.dist/GetItemsByName.zip
+      CodeUri: ../.dist/GetItemsByName.zip
       Handler: GetItemsByName::GetItemsByName.Function::FunctionHandler
       Role: !GetAtt FunctionRole.Arn
       Events:
@@ -403,7 +403,7 @@ Resources:
     Type: AWS::Serverless::Function
     Properties:
       FunctionName: !Sub '${AWS::StackName}-GetRaidById'
-      CodeUri: ../api/.dist/GetRaidById.zip
+      CodeUri: ../.dist/GetRaidById.zip
       Handler: GetRaidById::GetRaidById.Function::FunctionHandler
       Role: !GetAtt FunctionRole.Arn
       Events:
@@ -413,7 +413,7 @@ Resources:
     Type: AWS::Serverless::Function
     Properties:
       FunctionName: !Sub '${AWS::StackName}-GetRaidsByCharacter'
-      CodeUri: ../api/.dist/GetRaidsByCharacter.zip
+      CodeUri: ../.dist/GetRaidsByCharacter.zip
       Handler: GetRaidsByCharacter::GetRaidsByCharacter.Function::FunctionHandler
       Role: !GetAtt FunctionRole.Arn
       Events:
@@ -423,7 +423,7 @@ Resources:
     Type: AWS::Serverless::Function
     Properties:
       FunctionName: !Sub '${AWS::StackName}-GetSummary'
-      CodeUri: ../api/.dist/GetSummary.zip
+      CodeUri: ../.dist/GetSummary.zip
       Handler: GetSummary::GetSummary.Function::FunctionHandler
       Role: !GetAtt FunctionRole.Arn
       Events:
@@ -433,7 +433,7 @@ Resources:
     Type: AWS::Serverless::Function
     Properties:
       FunctionName: !Sub '${AWS::StackName}-InsertOrUpdateAdjustment'
-      CodeUri: ../api/.dist/InsertOrUpdateAdjustment.zip
+      CodeUri: ../.dist/InsertOrUpdateAdjustment.zip
       Handler: InsertOrUpdateAdjustment::InsertOrUpdateAdjustment.Function::FunctionHandler
       Role: !GetAtt FunctionRole.Arn
       Events:
@@ -444,7 +444,7 @@ Resources:
     Type: AWS::Serverless::Function
     Properties:
       FunctionName: !Sub '${AWS::StackName}-InsertOrUpdateCharacter'
-      CodeUri: ../api/.dist/InsertOrUpdateCharacter.zip
+      CodeUri: ../.dist/InsertOrUpdateCharacter.zip
       Handler: InsertOrUpdateCharacter::InsertOrUpdateCharacter.Function::FunctionHandler
       Role: !GetAtt FunctionRole.Arn
       Events:
@@ -455,7 +455,7 @@ Resources:
     Type: AWS::Serverless::Function
     Properties:
       FunctionName: !Sub '${AWS::StackName}-InsertOrUpdateRaid'
-      CodeUri: ../api/.dist/InsertOrUpdateRaid.zip
+      CodeUri: ../.dist/InsertOrUpdateRaid.zip
       Handler: InsertOrUpdateRaid::InsertOrUpdateRaid.Function::FunctionHandler
       Role: !GetAtt FunctionRole.Arn
       Events:
@@ -466,7 +466,7 @@ Resources:
     Type: AWS::Serverless::Function
     Properties:
       FunctionName: !Sub '${AWS::StackName}-UserRequests'
-      CodeUri: ../api/.dist/UserRequestsLambda.zip
+      CodeUri: ../.dist/UserRequestsLambda.zip
       Handler: UserRequestsLambda::UserRequestsLambda.Function::FunctionHandler
       Role: !GetAtt FunctionRole.Arn
       Events:
