@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Security.Cryptography;
 using Amazon.Lambda.APIGatewayEvents;
 using Microsoft.IdentityModel.JsonWebTokens;
@@ -58,9 +59,10 @@ namespace OpenDKPShared.Test
             Dictionary<string, string> pPath = null, Dictionary<string, string> pQuery = null,
             string pClientId = TestDatabase.ClientId)
         {
-            var vHeaders = new Dictionary<string, string> { ["clientid"] = pClientId };
-            if (pToken != null) vHeaders["cognitoinfo"] = pToken;
-            return new APIGatewayProxyRequest
+            // The casing the browser sends; the API passes it through unchanged.
+            var vHeaders = new Dictionary<string, string> { ["ClientId"] = pClientId };
+            if (pToken != null) vHeaders["CognitoInfo"] = pToken;
+            return ThroughLambdaSerializer(new APIGatewayProxyRequest
             {
                 HttpMethod = pMethod,
                 Resource = "/test",
@@ -69,7 +71,19 @@ namespace OpenDKPShared.Test
                 Headers = vHeaders,
                 PathParameters = pPath,
                 QueryStringParameters = pQuery
-            };
+            });
+        }
+
+        /// <summary>Round-trips a request through the functions' Lambda serializer, as the Lambda runtime does.</summary>
+        public static APIGatewayProxyRequest ThroughLambdaSerializer(APIGatewayProxyRequest pRequest)
+        {
+            var vSerializer = new OpenDkpLambdaSerializer();
+            using (var vStream = new MemoryStream())
+            {
+                vSerializer.Serialize(pRequest, vStream);
+                vStream.Position = 0;
+                return vSerializer.Deserialize<APIGatewayProxyRequest>(vStream);
+            }
         }
 
         public static Dictionary<string, string> Path(string pName, string pValue) =>

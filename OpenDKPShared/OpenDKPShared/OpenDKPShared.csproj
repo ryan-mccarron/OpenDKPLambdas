@@ -3,6 +3,7 @@
   <ItemGroup>
     <PackageReference Include="Amazon.Lambda.APIGatewayEvents" />
     <PackageReference Include="Amazon.Lambda.Core" />
+    <PackageReference Include="Amazon.Lambda.Serialization.SystemTextJson" />
     <PackageReference Include="AWSSDK.Lambda" />
     <PackageReference Include="AWSSDK.SimpleSystemsManagement" />
     <PackageReference Include="Microsoft.EntityFrameworkCore" />

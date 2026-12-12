@@ -4,7 +4,6 @@ using System.IO;
 using System.Linq;
 using System.Text;
 using Amazon.Lambda.APIGatewayEvents;
-using Amazon.Lambda.Serialization.SystemTextJson;
 using Microsoft.EntityFrameworkCore;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
@@ -147,7 +146,7 @@ namespace OpenDKPShared.Test
         {
             string vPayload = CacheManager.BuildForceCachePayload(TestDatabase.ClientId);
             using (var vStream = new MemoryStream(Encoding.UTF8.GetBytes(vPayload)))
-                return new DefaultLambdaJsonSerializer().Deserialize<APIGatewayProxyRequest>(vStream);
+                return new OpenDkpLambdaSerializer().Deserialize<APIGatewayProxyRequest>(vStream);
         }
 
         [Fact]
@@ -166,7 +165,7 @@ namespace OpenDKPShared.Test
         [Fact]
         public void Force_cache_header_is_recognised_in_lower_case()
         {
-            // HTTP APIs deliver header names in lower case
+            // Header names are case-insensitive; a proxy may well send them in lower case
             var vRequest = Requests.Build("GET");
             vRequest.Headers["forcecache"] = "true";
 
@@ -174,6 +173,27 @@ namespace OpenDKPShared.Test
             Assert.Equal(2, vSummary["Models"].Count());
             using (var vContext = fDb.NewContext())
                 Assert.NotNull(CacheManager.GetCache(vContext, CacheManager.SUMMARY, TestDatabase.ClientId));
+        }
+
+        [Fact]
+        public void Headers_in_the_casing_the_browser_sends_reach_the_handlers()
+        {
+            // An HTTP API (payload format 1.0) event keeps header names exactly as the browser sent them
+            string vEvent = JsonConvert.SerializeObject(new
+            {
+                resource = "/characters",
+                path = "/characters",
+                httpMethod = "GET",
+                headers = new Dictionary<string, string> { ["ClientId"] = TestDatabase.ClientId, ["Origin"] = "https://example.com" },
+                multiValueHeaders = new Dictionary<string, string[]> { ["ClientId"] = new[] { TestDatabase.ClientId } }
+            });
+            APIGatewayProxyRequest vRequest;
+            using (var vStream = new MemoryStream(Encoding.UTF8.GetBytes(vEvent)))
+                vRequest = new OpenDkpLambdaSerializer().Deserialize<APIGatewayProxyRequest>(vStream);
+
+            Assert.Equal(TestDatabase.ClientId, vRequest.Headers["clientid"]);
+            Assert.True(vRequest.MultiValueHeaders.ContainsKey("clientid"));
+            Assert.Equal(2, Ok(new GetAllCharacters.Function().FunctionHandler(vRequest, null)).Count());
         }
 
         // ---------- Raid writes ----------
