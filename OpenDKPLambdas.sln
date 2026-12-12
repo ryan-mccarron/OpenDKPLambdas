@@ -111,6 +111,8 @@ Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "GetClient", "GetClient\GetC
 EndProject
 Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "BatchOps", "BatchOps\BatchOps.csproj", "{8D3DE0C8-3564-491D-8C9F-BC3BC42834A9}"
 EndProject
+Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "DbSetup", "DbSetup\DbSetup.csproj", "{D123D639-F9ED-46BB-9C23-3DF974EB9E01}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU
@@ -225,6 +227,10 @@ Global
 		{8D3DE0C8-3564-491D-8C9F-BC3BC42834A9}.Debug|Any CPU.Build.0 = Debug|Any CPU
 		{8D3DE0C8-3564-491D-8C9F-BC3BC42834A9}.Release|Any CPU.ActiveCfg = Release|Any CPU
 		{8D3DE0C8-3564-491D-8C9F-BC3BC42834A9}.Release|Any CPU.Build.0 = Release|Any CPU
+		{D123D639-F9ED-46BB-9C23-3DF974EB9E01}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{D123D639-F9ED-46BB-9C23-3DF974EB9E01}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{D123D639-F9ED-46BB-9C23-3DF974EB9E01}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{D123D639-F9ED-46BB-9C23-3DF974EB9E01}.Release|Any CPU.Build.0 = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE

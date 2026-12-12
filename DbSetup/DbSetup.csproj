@@ -1,0 +1,22 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Console tool that prepares the production database for a single-guild deployment.
+       Run from a developer machine; reads the connection string from OPENDKP_DB_CONNECTION. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <RootNamespace>DbSetup</RootNamespace>
+    <AssemblyName>DbSetup</AssemblyName>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\OpenDKPShared\OpenDKPShared\OpenDKPShared.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- The schema script stays in database-schema/ (single source of truth) and is embedded at build time. -->
+    <EmbeddedResource Include="..\database-schema\opendkp-db-structure.sql"
+                      LogicalName="DbSetup.opendkp-db-structure.sql"
+                      Link="opendkp-db-structure.sql" />
+  </ItemGroup>
+
+</Project>

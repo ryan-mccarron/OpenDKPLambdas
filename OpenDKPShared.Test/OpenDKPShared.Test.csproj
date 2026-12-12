@@ -34,6 +34,7 @@
     <ProjectReference Include="..\DeleteRaid\DeleteRaid.csproj" />
     <ProjectReference Include="..\UserRequestsLambda\UserRequestsLambda.csproj" />
     <ProjectReference Include="..\AdminSettings\AdminSettings.csproj" />
+    <ProjectReference Include="..\DbSetup\DbSetup.csproj" />
   </ItemGroup>
 
 </Project>
