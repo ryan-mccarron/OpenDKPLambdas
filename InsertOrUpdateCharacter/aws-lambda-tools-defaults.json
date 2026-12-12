@@ -1,0 +1,11 @@
+{
+  "Information": [
+    "Defaults for 'dotnet lambda deploy-function' (Amazon.Lambda.Tools). Region/profile come from your AWS CLI configuration unless passed on the command line."
+  ],
+  "configuration": "Release",
+  "function-runtime": "dotnet10",
+  "function-memory-size": 512,
+  "function-timeout": 30,
+  "function-handler": "InsertOrUpdateCharacter::InsertOrUpdateCharacter.Function::FunctionHandler",
+  "function-name": "InsertOrUpdateCharacter"
+}

@@ -53,12 +53,23 @@ of the `DKP_ADMIN` group.
 
 ## AWS Lambda Installation/Publishing
 
-``` bash
-# from api/ (installs Amazon.Lambda.Tools from .config/dotnet-tools.json)
-dotnet tool restore
-cd GetSummary
-dotnet lambda deploy-function <FunctionName> --function-runtime dotnet10
+Each function project has an `aws-lambda-tools-defaults.json`. It holds the handler, the `dotnet10` runtime, the memory and timeout,
+and the function name that the API Gateway exports point at (e.g. the `AdminSettings` project deploys as `AdminSettingsLambda`).
+
+``` powershell
+# from api/ (installs Amazon.Lambda.Tools from .config/dotnet-tools.json and deploys every function)
+./deploy-lambdas.ps1 -Region us-east-2
+./deploy-lambdas.ps1 -Only GetSummary,GetAllRaids                          # just some
+./deploy-lambdas.ps1 -Role arn:aws:iam::<account>:role/<lambda-role>       # first deployment (creates the functions)
+
+# set the database connection on every function (needs the AWS CLI; read from this shell, not the command line)
+$env:OPENDKP_DB_CONNECTION = 'server=...;database=opendkp;user=...;password=...;ConvertZeroDateTime=true'
+./deploy-lambdas.ps1 -SetConnectionString
 ```
+
+Or deploy one function by hand: `cd GetSummary; dotnet lambda deploy-function`.
+The functions that reach RDS must run in a VPC/subnet that can reach the database (configure this once on the function).
+`BatchOps` is not behind API Gateway. It runs on a schedule (an EventBridge rule).
 
 ## Usage
 Each Project represents one or more lambdas that should be published

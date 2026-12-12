@@ -341,4 +341,3 @@ ASALocalRun/
 healthchecksdb
 
 # Avoiding these in public github
-aws-lambda-tools-defaults.json
