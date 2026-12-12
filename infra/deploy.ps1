@@ -53,7 +53,7 @@ $api = Split-Path $PSScriptRoot -Parent
 $client = $null
 if (-not $SkipSite) {
     $candidates = if ($ClientPath) { @($ClientPath) } else {
-        @((Join-Path $api '..\open-dkp-client'), (Join-Path $api '..\client'))
+        @((Join-Path $api '../open-dkp-client'), (Join-Path $api '../client'))
     }
     $client = $candidates | Where-Object { Test-Path (Join-Path $_ 'angular.json') } | Select-Object -First 1
     if (-not $client) {
@@ -217,7 +217,7 @@ if (-not $SkipSite) {
     finally {
         Pop-Location
     }
-    $browser = Join-Path $client 'dist\opendkp-client\browser'
+    $browser = Join-Path $client 'dist/opendkp-client/browser'
     [System.IO.File]::WriteAllText((Join-Path $browser 'config.json'), $configJson)
 
     Write-Step 'Uploading the site'
