@@ -11,7 +11,7 @@ Much refactoring is needed and any contributions are much appreciated
 
 ## Deploying (this fork)
 
-The recommended way is the SAM stack in [`../infra`](../infra): one command creates the Cognito user pool, one HTTP API,
+The recommended way is the SAM stack in [`infra/`](infra/): one command creates the Cognito user pool, one HTTP API,
 all the functions and the site, and prepares the database. The manual steps below (API Gateway imports, an identity
 pool, IAM roles) describe the original multi-guild setup and are kept for reference.
 

@@ -1,0 +1,610 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Transform: AWS::Serverless-2016-10-31
+Description: >
+  OpenDKP for one guild: Cognito user pool, one HTTP API in front of the .NET 10 Lambdas,
+  and the Angular client on S3 + CloudFront. The MySQL-compatible database (TiDB Cloud Starter
+  or MySQL 8.4) lives outside the stack; its connection string is an SSM SecureString.
+  Deploy with infra/deploy.ps1, which packages the Lambdas into api/.dist first.
+
+Parameters:
+  DbConnectionParameter:
+    Type: String
+    Default: /opendkp/db-connection
+    AllowedPattern: '^/[A-Za-z0-9_./-]+$'
+    Description: Name of the SSM SecureString holding the database connection string (deploy.ps1 writes it).
+  GuildName:
+    Type: String
+    Default: My Guild
+    Description: Shown in the site header and footer.
+  GuildClientId:
+    Type: String
+    Default: my-guild
+    AllowedPattern: '^[A-Za-z0-9-]{1,45}$'
+    Description: The guild's id in the clients table (sent by the site as the ClientId header).
+  GuildSubdomain:
+    Type: String
+    Default: myguild
+    AllowedPattern: '^[a-z0-9-]{1,45}$'
+  CustomDomain:
+    Type: String
+    Default: ''
+    Description: Optional site host name such as dkp.example.com. Leave empty to use the CloudFront address.
+  CertificateArn:
+    Type: String
+    Default: ''
+    AllowedPattern: '^(arn:aws[a-zA-Z-]*:acm:us-east-1:[0-9]{12}:certificate/.+)?$'
+    ConstraintDescription: must be empty or an ACM certificate ARN in us-east-1
+    Description: ACM certificate in us-east-1 covering CustomDomain (required when CustomDomain is set).
+  LocalDevOrigin:
+    Type: String
+    Default: http://localhost:4200
+    Description: Extra origin allowed by CORS so `ng serve` can use this API. Empty to disallow.
+  EnableBatchOps:
+    Type: String
+    Default: 'false'
+    AllowedValues: ['true', 'false']
+    Description: Run BatchOps daily (marks characters active/inactive from their last 60 days of raids).
+  LogRetentionDays:
+    Type: Number
+    Default: 30
+    AllowedValues: [7, 14, 30, 60, 90, 180, 365]
+
+Conditions:
+  HasCustomDomain: !Not [!Equals [!Ref CustomDomain, '']]
+  HasLocalDevOrigin: !Not [!Equals [!Ref LocalDevOrigin, '']]
+  BatchOpsEnabled: !Equals [!Ref EnableBatchOps, 'true']
+
+Globals:
+  Function:
+    Runtime: dotnet10
+    Architectures: [arm64]
+    MemorySize: 512
+    # HTTP API integrations time out at 30 seconds
+    Timeout: 28
+    LoggingConfig:
+      LogGroup: !Ref FunctionLogGroup
+      LogFormat: Text
+    Environment:
+      Variables:
+        OPENDKP_DB_CONNECTION_PARAMETER: !Ref DbConnectionParameter
+        # Functions are named <stack>-<Name>; CacheManager uses this to find GetSummary/GetAllItems
+        OPENDKP_FUNCTION_PREFIX: !Sub '${AWS::StackName}-'
+
+Resources:
+  # ---------------------------------------------------------------- Users
+
+  UserPool:
+    Type: AWS::Cognito::UserPool
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      UserPoolName: !Sub '${AWS::StackName}-users'
+      # Lite: free for the first 10,000 monthly active users
+      UserPoolTier: LITE
+      DeletionProtection: ACTIVE
+      AutoVerifiedAttributes: [email]
+      UsernameConfiguration:
+        CaseSensitive: false
+      Schema:
+        - Name: email
+          AttributeDataType: String
+          Required: true
+          Mutable: true
+      UserAttributeUpdateSettings:
+        AttributesRequireVerificationBeforeUpdate: [email]
+      AccountRecoverySetting:
+        RecoveryMechanisms:
+          - Name: verified_email
+            Priority: 1
+      Policies:
+        PasswordPolicy:
+          MinimumLength: 10
+          RequireLowercase: true
+          RequireUppercase: true
+          RequireNumbers: true
+          RequireSymbols: false
+          TemporaryPasswordValidityDays: 7
+      VerificationMessageTemplate:
+        DefaultEmailOption: CONFIRM_WITH_CODE
+        EmailSubject: !Sub 'Your ${GuildName} DKP verification code'
+        EmailMessage: !Sub 'Your ${GuildName} DKP verification code is {####}'
+
+  UserPoolClient:
+    Type: AWS::Cognito::UserPoolClient
+    Properties:
+      ClientName: !Sub '${AWS::StackName}-web'
+      UserPoolId: !Ref UserPool
+      GenerateSecret: false
+      ExplicitAuthFlows: [ALLOW_USER_SRP_AUTH, ALLOW_REFRESH_TOKEN_AUTH]
+      PreventUserExistenceErrors: ENABLED
+      EnableTokenRevocation: true
+      IdTokenValidity: 60
+      AccessTokenValidity: 60
+      RefreshTokenValidity: 30
+      TokenValidityUnits:
+        IdToken: minutes
+        AccessToken: minutes
+        RefreshToken: days
+
+  DkpAdminGroup:
+    Type: AWS::Cognito::UserPoolGroup
+    Properties:
+      UserPoolId: !Ref UserPool
+      GroupName: DKP_ADMIN
+      Description: Guild DKP administrators (can edit raids, characters, adjustments and settings)
+
+  # ---------------------------------------------------------------- API
+
+  Api:
+    Type: AWS::Serverless::HttpApi
+    Properties:
+      Description: !Sub 'OpenDKP API for ${GuildName}'
+      CorsConfiguration:
+        AllowOrigins:
+          - !If [HasCustomDomain, !Sub 'https://${CustomDomain}', !Sub 'https://${SiteDistribution.DomainName}']
+          - !If [HasCustomDomain, !Sub 'https://${SiteDistribution.DomainName}', !Ref AWS::NoValue]
+          - !If [HasLocalDevOrigin, !Ref LocalDevOrigin, !Ref AWS::NoValue]
+        AllowHeaders: ['*']
+        AllowMethods: [GET, POST, PUT, DELETE, OPTIONS]
+        MaxAge: 600
+      # A ceiling on request volume, so a bug or abuse can't run up the bill
+      DefaultRouteSettings:
+        ThrottlingBurstLimit: 50
+        ThrottlingRateLimit: 25
+      Auth:
+        Authorizers:
+          # The site sends the Cognito ID token in the CognitoInfo header. The Lambdas validate it again
+          # (signature, issuer, audience, DKP_ADMIN group); this stops anonymous calls at the edge.
+          CognitoIdToken:
+            IdentitySource: $request.header.cognitoinfo
+            JwtConfiguration:
+              issuer: !Sub 'https://cognito-idp.${AWS::Region}.amazonaws.com/${UserPool}'
+              audience:
+                - !Ref UserPoolClient
+
+  # ---------------------------------------------------------------- Functions
+
+  FunctionLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub '/opendkp/${AWS::StackName}'
+      RetentionInDays: !Ref LogRetentionDays
+
+  FunctionRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal: { Service: lambda.amazonaws.com }
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: opendkp-functions
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Sid: Logs
+                Effect: Allow
+                Action: [logs:CreateLogStream, logs:PutLogEvents]
+                Resource: !Sub '${FunctionLogGroup.Arn}:*'
+              - Sid: DatabaseConnectionString
+                Effect: Allow
+                Action: ssm:GetParameter
+                Resource: !Sub 'arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter${DbConnectionParameter}'
+              - Sid: CacheRefresh
+                Effect: Allow
+                Action: lambda:InvokeFunction
+                Resource: !Sub 'arn:${AWS::Partition}:lambda:${AWS::Region}:${AWS::AccountId}:function:${AWS::StackName}-*'
+              - Sid: AdminUserManagement
+                Effect: Allow
+                Action:
+                  - cognito-idp:ListUsers
+                  - cognito-idp:ListUsersInGroup
+                  - cognito-idp:AdminAddUserToGroup
+                  - cognito-idp:AdminRemoveUserFromGroup
+                Resource: !GetAtt UserPool.Arn
+
+  AdminSettingsFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: !Sub '${AWS::StackName}-AdminSettings'
+      CodeUri: ../api/.dist/AdminSettings.zip
+      Handler: AdminSettings::AdminSettingsLambda.Function::FunctionHandler
+      Role: !GetAtt FunctionRole.Arn
+      Events:
+        Roster: { Type: HttpApi, Properties: { ApiId: !Ref Api, PayloadFormatVersion: '1.0', Method: POST, Path: /admin/roster, Auth: { Authorizer: CognitoIdToken } } }
+        Get: { Type: HttpApi, Properties: { ApiId: !Ref Api, PayloadFormatVersion: '1.0', Method: GET, Path: '/admin/settings/{setting}' } }
+        Save: { Type: HttpApi, Properties: { ApiId: !Ref Api, PayloadFormatVersion: '1.0', Method: POST, Path: '/admin/settings/{setting}', Auth: { Authorizer: CognitoIdToken } } }
+
+  AuditFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: !Sub '${AWS::StackName}-AuditLambda'
+      CodeUri: ../api/.dist/AuditLambda.zip
+      Handler: AuditLambda::AuditLambda.Function::FunctionHandler
+      Role: !GetAtt FunctionRole.Arn
+      Events:
+        List: { Type: HttpApi, Properties: { ApiId: !Ref Api, PayloadFormatVersion: '1.0', Method: GET, Path: /audit, Auth: { Authorizer: CognitoIdToken } } }
+        Get: { Type: HttpApi, Properties: { ApiId: !Ref Api, PayloadFormatVersion: '1.0', Method: GET, Path: '/audit/{id}', Auth: { Authorizer: CognitoIdToken } } }
+
+  BatchOpsFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: !Sub '${AWS::StackName}-BatchOps'
+      CodeUri: ../api/.dist/BatchOps.zip
+      Handler: BatchOps::BatchOps.Function::FunctionHandler
+      Role: !GetAtt FunctionRole.Arn
+      Timeout: 300
+      Events:
+        Daily:
+          Type: ScheduleV2
+          Properties:
+            ScheduleExpression: cron(0 9 * * ? *)
+            State: !If [BatchOpsEnabled, ENABLED, DISABLED]
+            # The handler takes a string
+            Input: '"scheduled"'
+
+  CognitoApisFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: !Sub '${AWS::StackName}-CognitoAPIs'
+      CodeUri: ../api/.dist/CognitoAPIs.zip
+      Handler: CognitoAPIs::CognitoAPIs.Function::FunctionHandler
+      Role: !GetAtt FunctionRole.Arn
+      Events:
+        List: { Type: HttpApi, Properties: { ApiId: !Ref Api, PayloadFormatVersion: '1.0', Method: GET, Path: /admin/cognito, Auth: { Authorizer: CognitoIdToken } } }
+        Change: { Type: HttpApi, Properties: { ApiId: !Ref Api, PayloadFormatVersion: '1.0', Method: POST, Path: /admin/cognito, Auth: { Authorizer: CognitoIdToken } } }
+
+  DeleteAdjustmentFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: !Sub '${AWS::StackName}-DeleteAdjustment'
+      CodeUri: ../api/.dist/DeleteAdjustment.zip
+      Handler: DeleteAdjustment::DeleteAdjustment.Function::FunctionHandler
+      Role: !GetAtt FunctionRole.Arn
+      Events:
+        Delete: { Type: HttpApi, Properties: { ApiId: !Ref Api, PayloadFormatVersion: '1.0', Method: DELETE, Path: '/adjustments/{id}', Auth: { Authorizer: CognitoIdToken } } }
+
+  DeleteCharacterFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: !Sub '${AWS::StackName}-DeleteCharacter'
+      CodeUri: ../api/.dist/DeleteCharacter.zip
+      Handler: DeleteCharacter::DeleteCharacter.Function::FunctionHandler
+      Role: !GetAtt FunctionRole.Arn
+      Events:
+        Delete: { Type: HttpApi, Properties: { ApiId: !Ref Api, PayloadFormatVersion: '1.0', Method: DELETE, Path: '/characters/{character}', Auth: { Authorizer: CognitoIdToken } } }
+
+  DeleteRaidFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: !Sub '${AWS::StackName}-DeleteRaid'
+      CodeUri: ../api/.dist/DeleteRaid.zip
+      Handler: DeleteRaid::DeleteRaid.Function::FunctionHandler
+      Role: !GetAtt FunctionRole.Arn
+      Events:
+        Delete: { Type: HttpApi, Properties: { ApiId: !Ref Api, PayloadFormatVersion: '1.0', Method: DELETE, Path: '/raids/{id}', Auth: { Authorizer: CognitoIdToken } } }
+
+  GetAdjustmentsByCharacterFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: !Sub '${AWS::StackName}-GetAdjustmentsByCharacter'
+      CodeUri: ../api/.dist/GetAdjustmentsByCharacter.zip
+      Handler: GetAdjustmentsByCharacter::GetAdjustmentsByCharacter.Function::FunctionHandler
+      Role: !GetAtt FunctionRole.Arn
+      Events:
+        Get: { Type: HttpApi, Properties: { ApiId: !Ref Api, PayloadFormatVersion: '1.0', Method: GET, Path: '/adjustments/character/{id}' } }
+
+  GetAdjustmentsByIdFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: !Sub '${AWS::StackName}-GetAdjustmentsById'
+      CodeUri: ../api/.dist/GetAdjustmentsById.zip
+      Handler: GetAdjustmentsById::GetAdjustmentsById.Function::FunctionHandler
+      Role: !GetAtt FunctionRole.Arn
+      Events:
+        Get: { Type: HttpApi, Properties: { ApiId: !Ref Api, PayloadFormatVersion: '1.0', Method: GET, Path: '/adjustments/{id}' } }
+
+  GetAllAdjustmentsFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: !Sub '${AWS::StackName}-GetAllAdjustments'
+      CodeUri: ../api/.dist/GetAllAdjustments.zip
+      Handler: GetAllAdjustments::GetAllAdjustments.Function::FunctionHandler
+      Role: !GetAtt FunctionRole.Arn
+      Events:
+        List: { Type: HttpApi, Properties: { ApiId: !Ref Api, PayloadFormatVersion: '1.0', Method: GET, Path: /adjustments } }
+
+  GetAllCharactersFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: !Sub '${AWS::StackName}-GetAllCharacters'
+      CodeUri: ../api/.dist/GetAllCharacters.zip
+      Handler: GetAllCharacters::GetAllCharacters.Function::FunctionHandler
+      Role: !GetAtt FunctionRole.Arn
+      Events:
+        List: { Type: HttpApi, Properties: { ApiId: !Ref Api, PayloadFormatVersion: '1.0', Method: GET, Path: /characters } }
+        ByAccount: { Type: HttpApi, Properties: { ApiId: !Ref Api, PayloadFormatVersion: '1.0', Method: GET, Path: '/characters/account/{account}' } }
+
+  GetAllItemsFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: !Sub '${AWS::StackName}-GetAllItems'
+      CodeUri: ../api/.dist/GetAllItems.zip
+      Handler: GetAllItems::GetAllItems.Function::FunctionHandler
+      Role: !GetAtt FunctionRole.Arn
+      Events:
+        List: { Type: HttpApi, Properties: { ApiId: !Ref Api, PayloadFormatVersion: '1.0', Method: GET, Path: /items } }
+
+  GetAllPoolsFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: !Sub '${AWS::StackName}-GetAllPools'
+      CodeUri: ../api/.dist/GetAllPools.zip
+      Handler: GetAllPools::GetAllPools.Function::FunctionHandler
+      Role: !GetAtt FunctionRole.Arn
+      Events:
+        List: { Type: HttpApi, Properties: { ApiId: !Ref Api, PayloadFormatVersion: '1.0', Method: GET, Path: /pools } }
+
+  GetAllRaidsFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: !Sub '${AWS::StackName}-GetAllRaids'
+      CodeUri: ../api/.dist/GetAllRaids.zip
+      Handler: GetAllRaids::GetAllRaids.Function::FunctionHandler
+      Role: !GetAtt FunctionRole.Arn
+      Events:
+        List: { Type: HttpApi, Properties: { ApiId: !Ref Api, PayloadFormatVersion: '1.0', Method: GET, Path: /raids } }
+
+  GetCharacterFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: !Sub '${AWS::StackName}-GetCharacter'
+      CodeUri: ../api/.dist/GetCharacter.zip
+      Handler: GetCharacter::GetCharacter.Function::FunctionHandler
+      Role: !GetAtt FunctionRole.Arn
+      Events:
+        Get: { Type: HttpApi, Properties: { ApiId: !Ref Api, PayloadFormatVersion: '1.0', Method: GET, Path: '/characters/{character}' } }
+
+  GetClientFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: !Sub '${AWS::StackName}-GetClient'
+      CodeUri: ../api/.dist/GetClient.zip
+      Handler: GetClient::GetClient.Function::FunctionHandler
+      Role: !GetAtt FunctionRole.Arn
+      Events:
+        List: { Type: HttpApi, Properties: { ApiId: !Ref Api, PayloadFormatVersion: '1.0', Method: GET, Path: /client } }
+        Get: { Type: HttpApi, Properties: { ApiId: !Ref Api, PayloadFormatVersion: '1.0', Method: GET, Path: '/client/{client}' } }
+
+  GetItemsByCharacterFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: !Sub '${AWS::StackName}-GetItemsByCharacter'
+      CodeUri: ../api/.dist/GetItemsByCharacter.zip
+      Handler: GetItemsByCharacter::GetItemsByCharacter.Function::FunctionHandler
+      Role: !GetAtt FunctionRole.Arn
+      Events:
+        Get: { Type: HttpApi, Properties: { ApiId: !Ref Api, PayloadFormatVersion: '1.0', Method: GET, Path: '/items/character/{id}' } }
+
+  GetItemsByNameFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: !Sub '${AWS::StackName}-GetItemsByName'
+      CodeUri: ../api/.dist/GetItemsByName.zip
+      Handler: GetItemsByName::GetItemsByName.Function::FunctionHandler
+      Role: !GetAtt FunctionRole.Arn
+      Events:
+        Lookup: { Type: HttpApi, Properties: { ApiId: !Ref Api, PayloadFormatVersion: '1.0', Method: POST, Path: /items } }
+        Autocomplete: { Type: HttpApi, Properties: { ApiId: !Ref Api, PayloadFormatVersion: '1.0', Method: GET, Path: /items/autocomplete } }
+
+  GetRaidByIdFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: !Sub '${AWS::StackName}-GetRaidById'
+      CodeUri: ../api/.dist/GetRaidById.zip
+      Handler: GetRaidById::GetRaidById.Function::FunctionHandler
+      Role: !GetAtt FunctionRole.Arn
+      Events:
+        Get: { Type: HttpApi, Properties: { ApiId: !Ref Api, PayloadFormatVersion: '1.0', Method: GET, Path: '/raids/{id}' } }
+
+  GetRaidsByCharacterFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: !Sub '${AWS::StackName}-GetRaidsByCharacter'
+      CodeUri: ../api/.dist/GetRaidsByCharacter.zip
+      Handler: GetRaidsByCharacter::GetRaidsByCharacter.Function::FunctionHandler
+      Role: !GetAtt FunctionRole.Arn
+      Events:
+        Get: { Type: HttpApi, Properties: { ApiId: !Ref Api, PayloadFormatVersion: '1.0', Method: GET, Path: '/raids/character/{id}' } }
+
+  GetSummaryFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: !Sub '${AWS::StackName}-GetSummary'
+      CodeUri: ../api/.dist/GetSummary.zip
+      Handler: GetSummary::GetSummary.Function::FunctionHandler
+      Role: !GetAtt FunctionRole.Arn
+      Events:
+        Get: { Type: HttpApi, Properties: { ApiId: !Ref Api, PayloadFormatVersion: '1.0', Method: GET, Path: /dkp } }
+
+  InsertOrUpdateAdjustmentFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: !Sub '${AWS::StackName}-InsertOrUpdateAdjustment'
+      CodeUri: ../api/.dist/InsertOrUpdateAdjustment.zip
+      Handler: InsertOrUpdateAdjustment::InsertOrUpdateAdjustment.Function::FunctionHandler
+      Role: !GetAtt FunctionRole.Arn
+      Events:
+        Insert: { Type: HttpApi, Properties: { ApiId: !Ref Api, PayloadFormatVersion: '1.0', Method: PUT, Path: /adjustments, Auth: { Authorizer: CognitoIdToken } } }
+        Update: { Type: HttpApi, Properties: { ApiId: !Ref Api, PayloadFormatVersion: '1.0', Method: POST, Path: /adjustments, Auth: { Authorizer: CognitoIdToken } } }
+
+  InsertOrUpdateCharacterFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: !Sub '${AWS::StackName}-InsertOrUpdateCharacter'
+      CodeUri: ../api/.dist/InsertOrUpdateCharacter.zip
+      Handler: InsertOrUpdateCharacter::InsertOrUpdateCharacter.Function::FunctionHandler
+      Role: !GetAtt FunctionRole.Arn
+      Events:
+        Insert: { Type: HttpApi, Properties: { ApiId: !Ref Api, PayloadFormatVersion: '1.0', Method: PUT, Path: /characters, Auth: { Authorizer: CognitoIdToken } } }
+        Update: { Type: HttpApi, Properties: { ApiId: !Ref Api, PayloadFormatVersion: '1.0', Method: POST, Path: /characters, Auth: { Authorizer: CognitoIdToken } } }
+
+  InsertOrUpdateRaidFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: !Sub '${AWS::StackName}-InsertOrUpdateRaid'
+      CodeUri: ../api/.dist/InsertOrUpdateRaid.zip
+      Handler: InsertOrUpdateRaid::InsertOrUpdateRaid.Function::FunctionHandler
+      Role: !GetAtt FunctionRole.Arn
+      Events:
+        Insert: { Type: HttpApi, Properties: { ApiId: !Ref Api, PayloadFormatVersion: '1.0', Method: PUT, Path: /raids, Auth: { Authorizer: CognitoIdToken } } }
+        Update: { Type: HttpApi, Properties: { ApiId: !Ref Api, PayloadFormatVersion: '1.0', Method: POST, Path: /raids, Auth: { Authorizer: CognitoIdToken } } }
+
+  UserRequestsFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: !Sub '${AWS::StackName}-UserRequests'
+      CodeUri: ../api/.dist/UserRequestsLambda.zip
+      Handler: UserRequestsLambda::UserRequestsLambda.Function::FunctionHandler
+      Role: !GetAtt FunctionRole.Arn
+      Events:
+        List: { Type: HttpApi, Properties: { ApiId: !Ref Api, PayloadFormatVersion: '1.0', Method: GET, Path: /requests, Auth: { Authorizer: CognitoIdToken } } }
+        Create: { Type: HttpApi, Properties: { ApiId: !Ref Api, PayloadFormatVersion: '1.0', Method: PUT, Path: /requests, Auth: { Authorizer: CognitoIdToken } } }
+        Review: { Type: HttpApi, Properties: { ApiId: !Ref Api, PayloadFormatVersion: '1.0', Method: POST, Path: /requests, Auth: { Authorizer: CognitoIdToken } } }
+        ByAccount: { Type: HttpApi, Properties: { ApiId: !Ref Api, PayloadFormatVersion: '1.0', Method: GET, Path: '/requests/{account}', Auth: { Authorizer: CognitoIdToken } } }
+
+  # ---------------------------------------------------------------- Site
+
+  SiteBucket:
+    Type: AWS::S3::Bucket
+    Properties:
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      OwnershipControls:
+        Rules:
+          - ObjectOwnership: BucketOwnerEnforced
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault:
+              SSEAlgorithm: AES256
+
+  SiteBucketPolicy:
+    Type: AWS::S3::BucketPolicy
+    Properties:
+      Bucket: !Ref SiteBucket
+      PolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Sid: CloudFrontReadOnly
+            Effect: Allow
+            Principal: { Service: cloudfront.amazonaws.com }
+            Action: s3:GetObject
+            Resource: !Sub '${SiteBucket.Arn}/*'
+            Condition:
+              StringEquals:
+                AWS:SourceArn: !Sub 'arn:${AWS::Partition}:cloudfront::${AWS::AccountId}:distribution/${SiteDistribution}'
+          - Sid: TlsOnly
+            Effect: Deny
+            Principal: '*'
+            Action: 's3:*'
+            Resource: [!GetAtt SiteBucket.Arn, !Sub '${SiteBucket.Arn}/*']
+            Condition:
+              Bool: { aws:SecureTransport: 'false' }
+
+  SiteOriginAccessControl:
+    Type: AWS::CloudFront::OriginAccessControl
+    Properties:
+      OriginAccessControlConfig:
+        Name: !Sub '${AWS::StackName}-site'
+        OriginAccessControlOriginType: s3
+        SigningBehavior: always
+        SigningProtocol: sigv4
+
+  SiteDistribution:
+    Type: AWS::CloudFront::Distribution
+    Metadata:
+      cfn-lint:
+        config:
+          # CertificateArn is only used when CustomDomain is set (the HasCustomDomain branch)
+          ignore_checks: [W1030]
+    Properties:
+      DistributionConfig:
+        Comment: !Sub 'OpenDKP site for ${GuildName}'
+        Enabled: true
+        DefaultRootObject: index.html
+        HttpVersion: http2and3
+        IPV6Enabled: true
+        PriceClass: PriceClass_100
+        Aliases: !If [HasCustomDomain, [!Ref CustomDomain], !Ref AWS::NoValue]
+        ViewerCertificate: !If
+          - HasCustomDomain
+          - AcmCertificateArn: !Ref CertificateArn
+            SslSupportMethod: sni-only
+            MinimumProtocolVersion: TLSv1.2_2021
+          - CloudFrontDefaultCertificate: true
+        Origins:
+          - Id: site
+            DomainName: !GetAtt SiteBucket.RegionalDomainName
+            OriginAccessControlId: !GetAtt SiteOriginAccessControl.Id
+            S3OriginConfig:
+              OriginAccessIdentity: ''
+        DefaultCacheBehavior:
+          TargetOriginId: site
+          ViewerProtocolPolicy: redirect-to-https
+          Compress: true
+          # Managed CachingOptimized: the built JS/CSS have hashed names
+          CachePolicyId: 658327ea-f89d-4fab-a63d-7e88639e58f6
+          # Managed SecurityHeadersPolicy (HSTS, nosniff, frame options, referrer policy)
+          ResponseHeadersPolicyId: 67f7725c-6f97-4210-82d7-5512b31e9d03
+        CacheBehaviors:
+          # Always fetch the entry page and the runtime config fresh, so a deploy shows up at once
+          - PathPattern: /index.html
+            TargetOriginId: site
+            ViewerProtocolPolicy: redirect-to-https
+            Compress: true
+            CachePolicyId: 4135ea2d-6df8-44a3-9df3-4b5a84be39ad
+            ResponseHeadersPolicyId: 67f7725c-6f97-4210-82d7-5512b31e9d03
+          - PathPattern: /config.json
+            TargetOriginId: site
+            ViewerProtocolPolicy: redirect-to-https
+            Compress: true
+            CachePolicyId: 4135ea2d-6df8-44a3-9df3-4b5a84be39ad
+            ResponseHeadersPolicyId: 67f7725c-6f97-4210-82d7-5512b31e9d03
+        CustomErrorResponses:
+          # The app uses hash routes; send any unknown path to the app instead of an S3 error
+          - ErrorCode: 403
+            ResponseCode: 200
+            ResponsePagePath: /index.html
+            ErrorCachingMinTTL: 10
+          - ErrorCode: 404
+            ResponseCode: 200
+            ResponsePagePath: /index.html
+            ErrorCachingMinTTL: 10
+
+Outputs:
+  SiteUrl:
+    Value: !If [HasCustomDomain, !Sub 'https://${CustomDomain}', !Sub 'https://${SiteDistribution.DomainName}']
+  CloudFrontDomain:
+    Description: Point CustomDomain's DNS (CNAME) here
+    Value: !GetAtt SiteDistribution.DomainName
+  ApiUrl:
+    Value: !Sub 'https://${Api}.execute-api.${AWS::Region}.${AWS::URLSuffix}'
+  UserPoolId:
+    Value: !Ref UserPool
+  UserPoolClientId:
+    Value: !Ref UserPoolClient
+  SiteBucketName:
+    Value: !Ref SiteBucket
+  DistributionId:
+    Value: !Ref SiteDistribution
+  GuildClientId:
+    Value: !Ref GuildClientId
+  GuildName:
+    Value: !Ref GuildName
+  GuildSubdomain:
+    Value: !Ref GuildSubdomain

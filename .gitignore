@@ -341,3 +341,8 @@ ASALocalRun/
 healthchecksdb
 
 # Avoiding these in public github
+
+# Deployment artifacts (infra/deploy.ps1)
+.dist/
+infra/samconfig.toml
+infra/.out/
